@@ -1,0 +1,45 @@
+# Render.com blueprint. A persistent disk needs a paid plan (starter or above);
+# the free plan loses the database every time it restarts.
+services:
+  - type: web
+    name: studysync
+    runtime: node
+    plan: starter
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    disk:
+      name: studysync-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DB_PATH
+        value: /data/studysync.db
+      - key: JWT_SECRET
+        generateValue: true
+      - key: BASE_URL
+        sync: false        # set to your public https:// address
+      - key: ADMIN_EMAILS
+        sync: false        # comma-separated emails of the team's admins
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: ALLOWED_EMAIL_DOMAINS
+        sync: false        # optional: e.g. aamusted.edu.gh to limit sign-up to school emails
+      - key: AT_USERNAME
+        sync: false
+      - key: AT_API_KEY
+        sync: false
+      - key: JITSI_DOMAIN
+        value: meet.jit.si

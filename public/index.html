@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f7a4d">
+  <meta name="description" content="Study together online with classmates: video, chat, shared notes and reminders.">
+  <title>StudySync - study together, from anywhere</title>
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <h1><a href="#" id="home-link">StudySync</a></h1>
+    <nav id="nav" class="nav" hidden aria-label="Account">
+      <span id="whoami-name" class="whoami-name"></span>
+      <button id="open-admin" class="btn small ghost" type="button" hidden>Admin</button>
+      <button id="open-settings" class="btn small ghost" type="button">Settings</button>
+      <button id="logout" class="btn small ghost" type="button">Log out</button>
+    </nav>
+  </header>
+
+  <div id="verify-banner" class="banner" hidden>
+    <span>Please verify your email to create or join rooms. We sent you a link.</span>
+    <button id="resend-verify" class="btn small" type="button">Resend email</button>
+  </div>
+
+  <main>
+    <!-- Sign in / register / forgot / reset -->
+    <section id="view-auth" hidden>
+      <div class="card narrow">
+        <h2>Study together, from anywhere</h2>
+        <p class="muted">Join or create online study rooms with classmates, with video, chat, shared notes and reminders.</p>
+        <div id="auth-tabs" class="tabs" role="tablist">
+          <button class="tab active" data-auth="login" type="button">Log in</button>
+          <button class="tab" data-auth="register" type="button">Create account</button>
+        </div>
+
+        <form id="form-login" class="stack">
+          <label>Email <input name="email" type="email" autocomplete="email" inputmode="email" required></label>
+          <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+          <p class="error" role="alert"></p>
+          <button class="btn" type="submit">Log in</button>
+          <button class="link-btn" data-auth-link="forgot" type="button">Forgot your password?</button>
+        </form>
+
+        <form id="form-register" class="stack" hidden>
+          <label>Full name <input name="name" autocomplete="name" required minlength="2"></label>
+          <label>Email <input name="email" type="email" autocomplete="email" inputmode="email" required></label>
+          <div class="row">
+            <label>Programme <input name="course" placeholder="BSc Information Technology"></label>
+            <label>Level <input name="level" inputmode="numeric" placeholder="300"></label>
+          </div>
+          <label>Phone for session reminders (optional)
+            <input name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="024 123 4567">
+          </label>
+          <label>Password (8+ characters) <input name="password" type="password" autocomplete="new-password" required minlength="8"></label>
+          <label class="check consent">
+            <input name="accept_terms" type="checkbox" required>
+            <span>I agree to the <a href="privacy.html" target="_blank" rel="noopener">privacy notice</a> and <a href="terms.html" target="_blank" rel="noopener">terms of use</a>.</span>
+          </label>
+          <p class="error" role="alert"></p>
+          <button class="btn" type="submit">Create account</button>
+        </form>
+
+        <form id="form-forgot" class="stack" hidden>
+          <h3>Reset your password</h3>
+          <p class="muted">Enter your email and we will send you a link to choose a new password.</p>
+          <label>Email <input name="email" type="email" autocomplete="email" inputmode="email" required></label>
+          <p class="error" role="alert"></p>
+          <p class="notice" role="status"></p>
+          <button class="btn" type="submit">Send reset link</button>
+          <button class="link-btn" data-auth-link="login" type="button">Back to log in</button>
+        </form>
+
+        <form id="form-reset" class="stack" hidden>
+          <h3>Choose a new password</h3>
+          <label>New password (8+ characters) <input name="password" type="password" autocomplete="new-password" required minlength="8"></label>
+          <p class="error" role="alert"></p>
+          <button class="btn" type="submit">Save new password</button>
+        </form>
+
+        <p class="muted small-text legal">By using StudySync you accept our <a href="terms.html">terms</a> and <a href="privacy.html">privacy notice</a>.</p>
+      </div>
+    </section>
+
+    <!-- Lobby -->
+    <section id="view-lobby" hidden>
+      <div class="toolbar">
+        <input id="filter" type="search" placeholder="Search rooms by title, topic or course code" aria-label="Search rooms">
+        <button id="toggle-create" class="btn" type="button">+ New room</button>
+      </div>
+
+      <form id="form-create" class="card stack" hidden>
+        <h2>Start a study room</h2>
+        <label>Title <input name="title" required minlength="3" maxlength="100" placeholder="Data Structures revision"></label>
+        <div class="row">
+          <label>Course code <input name="course_code" maxlength="20" placeholder="ITE 301"></label>
+          <label>Topic <input name="topic" maxlength="200" placeholder="Trees and graphs"></label>
+        </div>
+        <div class="row">
+          <label>Starts <input name="starts_at" type="datetime-local" required></label>
+          <label>Length (minutes) <input name="duration_min" type="number" inputmode="numeric" min="15" max="240" value="60"></label>
+          <label>Seats <input name="capacity" type="number" inputmode="numeric" min="2" max="30" value="8"></label>
+        </div>
+        <label class="check"><input name="audio_only" type="checkbox"> Low-data room (audio only by default)</label>
+        <p class="error" role="alert"></p>
+        <div class="row end">
+          <button id="cancel-create" class="btn ghost" type="button">Cancel</button>
+          <button class="btn" type="submit">Create room</button>
+        </div>
+      </form>
+
+      <h2 class="section-title">Upcoming study rooms</h2>
+      <div id="rooms" class="rooms"></div>
+      <p id="rooms-empty" class="muted" hidden>No rooms yet. Be the first to start one.</p>
+    </section>
+
+    <!-- Room -->
+    <section id="view-room" hidden>
+      <div class="room-head">
+        <button id="back" class="btn small ghost" type="button">&larr; All rooms</button>
+        <div class="room-title-box">
+          <h2 id="room-title"></h2>
+          <p id="room-meta" class="muted"></p>
+        </div>
+        <div class="row end room-actions">
+          <button id="lock-room" class="btn small ghost" type="button" hidden>Lock room</button>
+          <button id="report-room" class="btn small ghost" type="button" hidden>Report</button>
+          <button id="leave" class="btn small ghost" type="button">Leave room</button>
+          <button id="delete-room" class="btn small danger" type="button" hidden>Delete room</button>
+        </div>
+      </div>
+
+      <div class="room-grid">
+        <div class="card video-card">
+          <div class="row video-controls">
+            <button id="video-toggle" class="btn" type="button">Start video</button>
+            <a id="video-newtab" class="btn small ghost" target="_blank" rel="noopener noreferrer">Open in new tab</a>
+            <label class="check"><input id="audio-only" type="checkbox"> Audio only (saves data)</label>
+          </div>
+          <div id="jitsi" class="jitsi" hidden></div>
+          <p id="video-hint" class="muted"></p>
+        </div>
+
+        <div class="card side-card">
+          <div class="tabs" role="tablist">
+            <button class="tab active" data-panel="chat" type="button">Chat</button>
+            <button class="tab" data-panel="notes" type="button">Notes</button>
+            <button class="tab" data-panel="resources" type="button">Links</button>
+            <button class="tab" data-panel="people" type="button">People</button>
+          </div>
+
+          <div class="panel" id="panel-chat">
+            <div id="chat-log" class="chat-log" aria-live="polite"></div>
+            <form id="chat-form" class="row nowrap">
+              <input id="chat-input" autocomplete="off" maxlength="1000" placeholder="Type a message" aria-label="Message">
+              <button class="btn" type="submit">Send</button>
+            </form>
+          </div>
+
+          <div class="panel" id="panel-notes" hidden>
+            <textarea id="notes" maxlength="20000" placeholder="Shared notes: everyone in the room sees changes as you type." aria-label="Shared notes"></textarea>
+            <p id="notes-by" class="muted small-text"></p>
+          </div>
+
+          <div class="panel" id="panel-resources" hidden>
+            <form id="resource-form" class="stack">
+              <input name="title" placeholder="Title, e.g. 2023 past questions" required minlength="2" maxlength="120" aria-label="Link title">
+              <input name="url" type="url" inputmode="url" placeholder="https://..." required aria-label="Link address">
+              <p class="error" role="alert"></p>
+              <button class="btn small" type="submit">Share link</button>
+            </form>
+            <ul id="resource-list" class="plain-list"></ul>
+          </div>
+
+          <div class="panel" id="panel-people" hidden>
+            <ul id="people-list" class="plain-list"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section id="view-settings" hidden>
+      <div class="card narrow">
+        <h2>Your settings</h2>
+        <form id="form-settings" class="stack">
+          <label>Full name <input name="name" required minlength="2" autocomplete="name"></label>
+          <div class="row">
+            <label>Programme <input name="course"></label>
+            <label>Level <input name="level" inputmode="numeric"></label>
+          </div>
+          <label>Phone (for SMS reminders) <input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="024 123 4567"></label>
+          <fieldset class="checks">
+            <legend>Remind me before a session starts</legend>
+            <label class="check"><input name="notify_email" type="checkbox"> By email</label>
+            <label class="check"><input name="notify_sms" type="checkbox"> By SMS (needs a phone number)</label>
+          </fieldset>
+          <p class="error" role="alert"></p>
+          <button class="btn" type="submit">Save settings</button>
+        </form>
+      </div>
+
+      <div class="card narrow">
+        <h2>Your data</h2>
+        <p class="muted">Download a copy of what StudySync holds about you, or delete your account. Deleting removes your profile, messages and any rooms you created, and cannot be undone.</p>
+        <a class="btn ghost" href="/api/me/export" download>Download my data</a>
+        <form id="form-delete" class="stack delete-box">
+          <label>Type your password to delete your account <input name="password" type="password" autocomplete="current-password" required></label>
+          <p class="error" role="alert"></p>
+          <button class="btn danger" type="submit">Delete my account</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Admin -->
+    <section id="view-admin" hidden>
+      <h2>Admin</h2>
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-admin="reports" type="button">Reports</button>
+        <button class="tab" data-admin="users" type="button">Students</button>
+        <button class="tab" data-admin="stats" type="button">Overview</button>
+      </div>
+      <div id="admin-reports" class="admin-panel"></div>
+      <div id="admin-users" class="admin-panel" hidden>
+        <input id="admin-user-search" type="search" placeholder="Search by name or email" aria-label="Search students">
+        <ul id="admin-user-list" class="plain-list"></ul>
+      </div>
+      <div id="admin-stats" class="admin-panel" hidden></div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a>
+  </footer>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
