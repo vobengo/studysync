@@ -75,6 +75,8 @@ When the app starts it prints warnings for anything important that is missing.
 
 Any SMTP service works. With Brevo, for example: create a free account, add and verify your sending address or domain, create an SMTP key, then set `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`, `SMTP_USER` and `SMTP_PASS` from the key, and `MAIL_FROM`.
 
+**Render free plan:** it blocks outbound SMTP on ports 25, 465 and 587, so email fails with `Connection timeout`. Use `SMTP_PORT=2525` (Brevo supports it) or upgrade to a paid instance. The free plan also wipes the database on every restart and sleeps when idle, so use it for testing only.
+
 Send yourself a test: register a new account and check that the verification email arrives, and that it does not land in spam. Using a domain you control with proper SPF/DKIM records (your email service shows you how) makes this much more reliable.
 
 ## Video
