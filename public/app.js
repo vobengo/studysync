@@ -59,6 +59,8 @@
   const VIEWS = ['auth', 'lobby', 'room', 'settings', 'admin'];
   function show(view) {
     VIEWS.forEach((v) => { $('#view-' + v).hidden = v !== view; });
+    state.view = view;
+    $('#nav-back').hidden = view === 'lobby' || view === 'auth';
     window.scrollTo(0, 0);
   }
 
@@ -158,6 +160,11 @@
     e.preventDefault();
     if (state.user) showLobby();
   });
+  const goRooms = () => { if (state.user) { leaveRoomView(); showLobby(); } };
+  $('#nav-rooms').addEventListener('click', goRooms);
+  $('#nav-back').addEventListener('click', goRooms);
+  $('#scroll-up').addEventListener('click', () => window.scrollBy({ top: -Math.round(window.innerHeight * 0.8), behavior: 'smooth' }));
+  $('#scroll-down').addEventListener('click', () => window.scrollBy({ top: Math.round(window.innerHeight * 0.8), behavior: 'smooth' }));
   $('#open-settings').addEventListener('click', showSettings);
   $('#open-admin').addEventListener('click', showAdmin);
 

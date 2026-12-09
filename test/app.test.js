@@ -547,12 +547,14 @@ test('students can download their data and delete their account', async () => {
   const room = await newRoom(u, { title: 'To be deleted' });
   main.db.prepare('INSERT INTO messages (room_id, user_id, body) VALUES (?, ?, ?)').run(room.id, u.user.id, 'hello');
 
-  const exp = await u.c('GET', '/api/me/export');
+  const exp = await fetch(main.base + '/api/me/export', { headers: { cookie: u.c.cookie() } });
   assert.equal(exp.status, 200);
-  assert.equal(exp.data.profile.email, u.user.email);
-  assert.equal(exp.data.profile.password_hash, undefined);
-  assert.equal(exp.data.messages.length, 1);
-  assert.equal(exp.data.rooms_owned[0].title, 'To be deleted');
+  assert.match(exp.headers.get('content-type'), /application\/pdf/);
+  assert.match(exp.headers.get('content-disposition'), /\.pdf/);
+  const pdf = Buffer.from(await exp.arrayBuffer());
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  assert.ok(pdf.length > 1000);
+  assert.equal((await client(main.base)('GET', '/api/me/export')).status, 401);
 
   assert.equal((await u.c('DELETE', '/api/me', { password: 'wrong' })).status, 403);
   assert.equal((await u.c('DELETE', '/api/me', { password: 'password123' })).status, 200);

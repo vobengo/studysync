@@ -2,6 +2,8 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { normalizePhone } = require('../util');
 
+const { buildDataPdf } = require('../exportPdf');
+
 module.exports = (ctx) => {
   const { db, io, h, bad, str, requireAuth, getUserRow, userView } = ctx;
   const router = express.Router();
@@ -35,7 +37,7 @@ module.exports = (ctx) => {
   });
 
   // A copy of everything we hold about the signed-in person.
-  router.get('/me/export', requireAuth, (req, res) => {
+  router.get('/me/export', requireAuth, h(async (req, res) => {
     const id = req.user.id;
     const data = {
       exported_at: new Date().toISOString(),
@@ -51,9 +53,11 @@ module.exports = (ctx) => {
       messages: db.prepare('SELECT room_id, body, created_at FROM messages WHERE user_id = ? ORDER BY id').all(id),
       resources_shared: db.prepare('SELECT room_id, title, url, created_at FROM resources WHERE user_id = ?').all(id),
     };
-    res.setHeader('Content-Disposition', 'attachment; filename="studysync-my-data.json"');
-    res.json(data);
-  });
+    const pdf = await buildDataPdf(data);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename="studysync-my-data.pdf"');
+    res.send(pdf);
+  }));
 
   // Permanently deletes the account and everything it owns. Needs the password.
   router.delete('/me', requireAuth, h(async (req, res) => {

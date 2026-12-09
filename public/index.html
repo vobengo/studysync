@@ -15,6 +15,8 @@
   <header class="top">
     <h1><a href="#" id="home-link">StudySync</a></h1>
     <nav id="nav" class="nav" hidden aria-label="Account">
+      <button id="nav-back" class="btn small ghost" type="button" hidden>&larr; Back</button>
+      <button id="nav-rooms" class="btn small ghost" type="button">Rooms</button>
       <span id="whoami-name" class="whoami-name"></span>
       <button id="open-admin" class="btn small ghost" type="button" hidden>Admin</button>
       <button id="open-settings" class="btn small ghost" type="button">Settings</button>
@@ -207,7 +209,7 @@
       <div class="card narrow">
         <h2>Your data</h2>
         <p class="muted">Download a copy of what StudySync holds about you, or delete your account. Deleting removes your profile, messages and any rooms you created, and cannot be undone.</p>
-        <a class="btn ghost" href="/api/me/export" download>Download my data</a>
+        <a class="btn ghost" href="/api/me/export" download>Download my data (PDF)</a>
         <form id="form-delete" class="stack delete-box">
           <label>Type your password to delete your account <input name="password" type="password" autocomplete="current-password" required></label>
           <p class="error" role="alert"></p>
@@ -239,6 +241,10 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
+  <div class="scroll-btns" aria-label="Scroll the page">
+    <button id="scroll-up" class="btn small" type="button" aria-label="Scroll up" title="Scroll up">&#9650;</button>
+    <button id="scroll-down" class="btn small" type="button" aria-label="Scroll down" title="Scroll down">&#9660;</button>
+  </div>
   <script src="/socket.io/socket.io.js"></script>
   <script src="app.js"></script>
 </body>

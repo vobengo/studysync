@@ -25,7 +25,7 @@ body {
   background: var(--bg);
   line-height: 1.5;
   -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
+  touch-action: auto;
 }
 
 [hidden] { display: none !important; }
@@ -37,6 +37,7 @@ a { color: var(--green-dark); }
   padding: 0.6rem 1.25rem; padding-top: calc(0.6rem + env(safe-area-inset-top));
   padding-left: calc(1.25rem + env(safe-area-inset-left)); padding-right: calc(1.25rem + env(safe-area-inset-right));
   background: var(--green); color: #fff;
+  position: sticky; top: 0; z-index: 50;
 }
 .top h1 { margin: 0; font-size: 1.25rem; }
 .top h1 a { color: #fff; text-decoration: none; }
@@ -215,3 +216,10 @@ input:focus, textarea:focus, button:focus-visible, a:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   #toast { transition: none; }
 }
+
+/* Always-visible scroll buttons, for laptops where touch or trackpad scrolling is awkward */
+.scroll-btns {
+  position: fixed; right: calc(0.75rem + env(safe-area-inset-right)); bottom: calc(5rem + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; gap: 0.4rem; z-index: 40;
+}
+.scroll-btns .btn { min-width: 44px; min-height: 44px; border-radius: 50%; padding: 0; box-shadow: 0 2px 6px rgba(0,0,0,0.25); }
