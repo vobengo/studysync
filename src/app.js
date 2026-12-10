@@ -196,11 +196,11 @@ function createApp(options) {
     try {
       await mailer.send({
         to: row.email,
-        subject: 'Verify your StudySync email',
+        subject: 'Verify your CampusLink email',
         text:
           `Hi ${row.name},\n\nConfirm your email to start joining study rooms:\n` +
           `${baseUrl}/#verify=${token}\n\n` +
-          `This link works for 24 hours. If you did not create a StudySync account, ignore this email.\n`,
+          `This link works for 24 hours. If you did not create a CampusLink account, ignore this email.\n`,
       });
     } catch (err) {
       console.error('verification email failed:', err.message);
@@ -243,7 +243,7 @@ function createApp(options) {
     // The video room name is only revealed to members.
     if (joined) {
       v.jitsi_domain = jitsiDomain;
-      v.jitsi_room = `studysync-${r.jitsi_slug}`;
+      v.jitsi_room = `campuslink-${r.jitsi_slug}`;
     }
     return v;
   }

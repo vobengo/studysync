@@ -1,17 +1,17 @@
-# Run StudySync on any server with Docker:  docker compose up -d
+# Run CampusLink on any server with Docker:  docker compose up -d
 # Put a copy of .env.example next to this file as .env and fill it in first.
 services:
-  studysync:
+  campuslink:
     build: .
     restart: unless-stopped
     env_file: .env
     environment:
       NODE_ENV: production
-      DB_PATH: /data/studysync.db
+      DB_PATH: /data/campuslink.db
     ports:
       - "3000:3000"
     volumes:
-      - studysync-data:/data
+      - campuslink-data:/data
 
 volumes:
-  studysync-data:
+  campuslink-data:

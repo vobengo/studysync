@@ -61,7 +61,7 @@ async function sendDueReminders({
         if (channel === 'sms') {
           await notifier.send({
             to: d.phone,
-            message: `StudySync: "${d.title}" starts in about ${mins} min.` + (baseUrl ? ` Join: ${baseUrl}` : ''),
+            message: `CampusLink: "${d.title}" starts in about ${mins} min.` + (baseUrl ? ` Join: ${baseUrl}` : ''),
           });
         } else {
           await mailer.send({
@@ -69,7 +69,7 @@ async function sendDueReminders({
             subject: `Starting soon: ${d.title}`,
             text:
               `Hi ${d.name},\n\n"${d.title}" starts in about ${mins} minutes.\n` +
-              (baseUrl ? `Open StudySync: ${baseUrl}\n` : '') +
+              (baseUrl ? `Open CampusLink: ${baseUrl}\n` : '') +
               `\nYou can turn these reminders off in Settings.\n`,
           });
         }

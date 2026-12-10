@@ -1,6 +1,6 @@
 {
-  "name": "StudySync",
-  "short_name": "StudySync",
+  "name": "CampusLink",
+  "short_name": "CampusLink",
   "description": "Study together online with classmates: video, chat, shared notes and reminders.",
   "start_url": "/",
   "scope": "/",

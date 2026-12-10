@@ -55,7 +55,7 @@ module.exports = (ctx) => {
     };
     const pdf = await buildDataPdf(data);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', 'attachment; filename="studysync-my-data.pdf"');
+    res.setHeader('Content-Disposition', 'attachment; filename="campuslink-my-data.pdf"');
     res.send(pdf);
   }));
 

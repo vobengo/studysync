@@ -83,7 +83,7 @@ module.exports = (ctx) => {
     failures.delete(email);
 
     const row = getUserRow.get(full.id);
-    if (row.banned) return bad(res, 'This account has been suspended. Contact the StudySync team.', 403);
+    if (row.banned) return bad(res, 'This account has been suspended. Contact the CampusLink team.', 403);
     issueToken(res, row);
     res.json({ user: userView(row) });
   }));
@@ -119,7 +119,7 @@ module.exports = (ctx) => {
       try {
         await mailer.send({
           to: row.email,
-          subject: 'Reset your StudySync password',
+          subject: 'Reset your CampusLink password',
           text:
             `Hi ${row.name},\n\nUse this link to choose a new password:\n${baseUrl}/#reset=${token}\n\n` +
             `It works for 1 hour. If you did not ask for this, ignore this email: your password has not changed.\n`,

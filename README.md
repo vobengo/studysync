@@ -1,4 +1,4 @@
-# StudySync
+# CampusLink
 
 Online group study rooms for students in different places. Create or join a room, study together over video, chat, shared notes and shared links, and get a reminder before the session starts. Works on phones and can be installed to the home screen.
 

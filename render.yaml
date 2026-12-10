@@ -2,14 +2,14 @@
 # the free plan loses the database every time it restarts.
 services:
   - type: web
-    name: studysync
+    name: campuslink
     runtime: node
     plan: starter
     buildCommand: npm ci --omit=dev
     startCommand: npm start
     healthCheckPath: /api/health
     disk:
-      name: studysync-data
+      name: campuslink-data
       mountPath: /data
       sizeGB: 1
     envVars:
@@ -18,7 +18,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: DB_PATH
-        value: /data/studysync.db
+        value: /data/campuslink.db
       - key: JWT_SECRET
         generateValue: true
       - key: BASE_URL

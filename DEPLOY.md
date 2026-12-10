@@ -1,4 +1,4 @@
-# Putting StudySync online for every student
+# Putting CampusLink online for every student
 
 This guide takes you from the code to a live website that students can open on their phones.
 
@@ -8,7 +8,7 @@ This guide takes you from the code to a live website that students can open on t
 |-------|-----|------|
 | A host that runs Node.js **with a persistent disk** | Runs the app and keeps the database safe | Paid, a few dollars a month (Render "starter", Railway, Fly.io, or a small VPS) |
 | An email service (SMTP) | Verification, password reset and reminder emails | Free tiers exist (Brevo, Resend, Mailgun) |
-| A web address (domain) | Students trust a clear address. Ask your school IT office whether you can have something like `studysync.yourschool.edu.gh` | Free from the school, or about $10 a year |
+| A web address (domain) | Students trust a clear address. Ask your school IT office whether you can have something like `campuslink.yourschool.edu.gh` | Free from the school, or about $10 a year |
 | *(optional)* Africa's Talking account | SMS reminders | Pay per SMS |
 | *(optional)* Your own Jitsi server or an 8x8 JaaS account | Reliable video inside the page | See "Video" below |
 
@@ -25,15 +25,15 @@ The free hosting plans lose the database whenever the app restarts. Do not use t
 ## Option B: Any server with Docker
 
 ```bash
-git clone <your repo> && cd studysync
+git clone <your repo> && cd <your repo folder>
 cp .env.example .env        # fill it in, see the table below
 docker compose up -d
 ```
 
-The database and backups live in the `studysync-data` volume. Put a reverse proxy in front for HTTPS. With Caddy, the whole config is:
+The database and backups live in the `campuslink-data` volume. Put a reverse proxy in front for HTTPS. With Caddy, the whole config is:
 
 ```
-studysync.yourschool.edu.gh {
+campuslink.yourschool.edu.gh {
     reverse_proxy localhost:3000
 }
 ```
@@ -60,7 +60,7 @@ Put these in the host's environment variables (or `.env` for Docker). `.env.exam
 | `NODE_ENV=production` | Yes | Turns on secure cookies and strict mode |
 | `JWT_SECRET` | Yes | Signs login cookies. Long random string. Changing it signs everyone out |
 | `BASE_URL` | Yes | Your public `https://` address. Email links are built from it |
-| `DB_PATH` | Yes on hosts | Put it on the persistent disk, e.g. `/data/studysync.db` |
+| `DB_PATH` | Yes on hosts | Put it on the persistent disk, e.g. `/data/campuslink.db` |
 | `ADMIN_EMAILS` | Yes | Team admins. They must verify their email before the Admin button appears |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Yes | Email sending. Without it students cannot verify or reset passwords |
 | `TRUST_PROXY=1` | Behind a proxy | Real visitor addresses and https detection |
@@ -87,7 +87,7 @@ The public `meet.jit.si` server is fine for "Join video call" (opens in a new ta
 - **Use 8x8 JaaS** (Jitsi as a Service) and set `JITSI_DOMAIN` to the domain it gives you.
 - **Do nothing:** students still get video through the new-tab button.
 
-Video traffic never goes through the StudySync server, so it does not slow down chat.
+Video traffic never goes through the CampusLink server, so it does not slow down chat.
 
 ## Backups
 
@@ -95,11 +95,11 @@ Video traffic never goes through the StudySync server, so it does not slow down 
 - **That folder is on the same disk.** If the disk is lost, so are the backups. Copy them elsewhere regularly. Example with a cron job on the server:
 
   ```bash
-  0 3 * * *  rclone copy /data/backups remote:studysync-backups
+  0 3 * * *  rclone copy /data/backups remote:campuslink-backups
   ```
 
 - Make a backup by hand any time: `npm run backup`.
-- **To restore:** stop the app, delete `studysync.db`, `studysync.db-wal` and `studysync.db-shm`, copy the chosen backup to `studysync.db`, start the app.
+- **To restore:** stop the app, delete `campuslink.db`, `campuslink.db-wal` and `campuslink.db-shm`, copy the chosen backup to `campuslink.db`, start the app.
 - Test a restore once before launch, not after a disaster.
 
 ## Keeping an eye on it
@@ -124,7 +124,7 @@ Video traffic never goes through the StudySync server, so it does not slow down 
 
 ## Phones
 
-StudySync works in any phone browser. Students can add it to the home screen:
+CampusLink works in any phone browser. Students can add it to the home screen:
 
 - **Android (Chrome):** menu, then "Install app" or "Add to Home screen".
 - **iPhone (Safari):** Share, then "Add to Home Screen".

@@ -725,7 +725,7 @@
     }
   })();
 
-  // Lets phones install StudySync to the home screen and reopen it quickly.
+  // Lets phones install CampusLink to the home screen and reopen it quickly.
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }

@@ -15,7 +15,7 @@ const env = process.env;
 const isProduction = env.NODE_ENV === 'production';
 const PORT = Number(env.PORT) || 3000;
 const BASE_URL = (env.BASE_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
-const DB_PATH = env.DB_PATH || path.join(__dirname, '..', 'data', 'studysync.db');
+const DB_PATH = env.DB_PATH || path.join(__dirname, '..', 'data', 'campuslink.db');
 const list = (v) => (v || '').split(',').map((x) => x.trim()).filter(Boolean);
 
 let jwtSecret = env.JWT_SECRET;
@@ -65,7 +65,7 @@ const backupTimer =
 
 server.listen(PORT, () => {
   console.log(
-    `StudySync running at ${BASE_URL} (port ${PORT}) | SMS: ${notifier.provider} | email: ${mailer.provider} | ` +
+    `CampusLink running at ${BASE_URL} (port ${PORT}) | SMS: ${notifier.provider} | email: ${mailer.provider} | ` +
       `backups: ${backupTimer ? `every ${backupHours}h` : 'off'}`
   );
 });

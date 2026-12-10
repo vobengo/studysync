@@ -1,7 +1,7 @@
-// Keeps the app shell on the phone so StudySync opens fast and uses less data.
+// Keeps the app shell on the phone so CampusLink opens fast and uses less data.
 // Network first, so a new version is picked up as soon as the student is online.
 // Never touches the API or live connections.
-const CACHE = 'studysync-shell-v1';
+const CACHE = 'campuslink-shell-v2';
 const SHELL = ['/', '/app.js', '/styles.css', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {

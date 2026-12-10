@@ -1,5 +1,5 @@
 {
-  "name": "studysync",
+  "name": "campuslink",
   "version": "1.0.0",
   "description": "Online group study rooms for students in different places",
   "main": "src/server.js",

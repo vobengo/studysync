@@ -4,7 +4,7 @@ const PDFDocument = require('pdfkit');
 // Builds a readable PDF copy of a student's data. Resolves to a Buffer.
 function buildDataPdf(data) {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', margin: 50, info: { Title: 'My StudySync data' } });
+    const doc = new PDFDocument({ size: 'A4', margin: 50, info: { Title: 'My CampusLink data' } });
     const chunks = [];
     doc.on('data', (c) => chunks.push(c));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -18,7 +18,7 @@ function buildDataPdf(data) {
     };
     const empty = () => body().fillColor('#5b6b7a').text('Nothing stored.');
 
-    doc.font('Helvetica-Bold').fontSize(22).fillColor('#0f7a4d').text('StudySync: my data');
+    doc.font('Helvetica-Bold').fontSize(22).fillColor('#0f7a4d').text('CampusLink: my data');
     body().fillColor('#5b6b7a').text('Created ' + data.exported_at);
 
     heading('Profile');

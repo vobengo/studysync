@@ -19,7 +19,7 @@ function createMailer(env = process.env) {
     secure: env.SMTP_SECURE === 'true',
     auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
   });
-  const from = env.MAIL_FROM || 'StudySync <no-reply@localhost>';
+  const from = env.MAIL_FROM || 'CampusLink <no-reply@localhost>';
 
   return {
     provider: 'smtp',

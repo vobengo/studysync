@@ -2,7 +2,7 @@ FROM node:22-slim
 
 ENV NODE_ENV=production \
     PORT=3000 \
-    DB_PATH=/data/studysync.db
+    DB_PATH=/data/campuslink.db
 
 WORKDIR /app
 

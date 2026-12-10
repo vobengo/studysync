@@ -7,12 +7,12 @@ const path = require('path');
 function backupDb(db, dir, keep = 14) {
   fs.mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const file = path.join(dir, `studysync-${stamp}.db`);
+  const file = path.join(dir, `campuslink-${stamp}.db`);
   db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
 
   const old = fs
     .readdirSync(dir)
-    .filter((f) => /^studysync-.*\.db$/.test(f))
+    .filter((f) => /^(campuslink|studysync)-.*\.db$/.test(f))
     .sort()
     .slice(0, -keep);
   for (const f of old) fs.rmSync(path.join(dir, f), { force: true });
