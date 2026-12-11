@@ -1,5 +1,7 @@
 # CampusLink
 
+**Live test site:** https://campuslink-delta.vercel.app (pages on Vercel, API and database on Render; free plans, so data resets when the server restarts).
+
 Online group study rooms for students in different places. Create or join a room, study together over video, chat, shared notes and shared links, and get a reminder before the session starts. Works on phones and can be installed to the home screen.
 
 Built for the software engineering group project: a working system that solves a real campus problem, with a database, external services and automated tests.
