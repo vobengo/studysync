@@ -124,6 +124,23 @@ const MIGRATIONS = [
     PRIMARY KEY (room_id, user_id)
   );
   `,
+  // version 3: email OTP verification. users.email_verified (added in v2) is the
+  // "is_email_verified" flag; this adds when it happened and the OTP table.
+  `
+  ALTER TABLE users ADD COLUMN email_verified_at TEXT;
+  UPDATE users SET email_verified_at = created_at WHERE email_verified = 1;
+
+  CREATE TABLE email_otps (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    otp_hash   TEXT NOT NULL,                 -- HMAC-SHA256, never the code itself
+    expires_at TEXT NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 0,
+    used_at    TEXT,
+    created_at TEXT NOT NULL DEFAULT (${NOW})
+  );
+  CREATE INDEX idx_email_otps_user ON email_otps(user_id, id);
+  `,
 ];
 
 function migrate(db) {

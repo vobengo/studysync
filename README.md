@@ -8,7 +8,7 @@ Built for the software engineering group project: a working system that solves a
 
 | # | Feature | Where it lives |
 |---|---------|----------------|
-| 1 | Accounts: register, email verification, password reset, settings, delete account | `src/routes/auth.js`, `src/routes/me.js` |
+| 1 | Accounts: register with a 6-digit email code (OTP), password reset, settings, delete account | `src/routes/auth.js`, `src/routes/me.js` |
 | 2 | Study rooms: create, search, join, leave, seat limits, lock, remove people | `src/routes/rooms.js` |
 | 3 | Live session: video, real-time chat, who is online | `public/app.js`, Socket.IO in `src/app.js` |
 | 4 | Shared notes and shared resource links | `/api/rooms/:id/notes`, `/resources` |
@@ -35,7 +35,7 @@ cp .env.example .env      # optional for local use
 npm start                 # http://localhost:3000
 ```
 
-In development the verification link is printed in the terminal where the server runs. Open two browsers, create two accounts, verify them with those links, make a room in one and join from the other.
+In development the 6-digit verification code is printed in the terminal where the server runs. Open two browsers, create two accounts, enter the codes shown there, make a room in one and join from the other.
 
 To try the admin tools, set `ADMIN_EMAILS=you@example.com` in `.env`, register with that address and verify it.
 
@@ -47,7 +47,7 @@ To try the admin tools, set `ADMIN_EMAILS=you@example.com` in `.env`, register w
 npm test
 ```
 
-33 automated tests (Node's built-in runner) cover: registration rules and consent, email verification, password reset, school-email restriction, login lockout and rate limits, cross-site request blocking, security headers, rooms (seat limits, locking, removing people, search), access control, reminders (channels, no duplicates, retries), real-time chat/notes/presence between connected users, reports and admin actions, bans, data export and account deletion, backups and database upgrades.
+33 automated tests (Node's built-in runner) cover: registration rules and consent, email OTP verification (expiry, attempt limit, resend), password reset, school-email restriction, login lockout and rate limits, cross-site request blocking, security headers, rooms (seat limits, locking, removing people, search), access control, reminders (channels, no duplicates, retries), real-time chat/notes/presence between connected users, reports and admin actions, bans, data export and account deletion, backups and database upgrades.
 
 ## How it is built
 
@@ -64,7 +64,7 @@ Express app  ------------ chat, notes, presence
 
 Data model: `users`, `rooms`, `members`, `messages`, `resources`, `notes`, `reminders`, `tokens`, `reports`, `room_blocks` (see `src/db.js`).
 
-Security in place: bcrypt passwords, `httpOnly` secure login cookie, email verification before creating or joining rooms, per-account login lockout, rate limits per user, cross-site request blocking, Content-Security-Policy and other headers, parameterised queries, user text always rendered as text, only `http(s)` links accepted, secret random video room names shown only to members, chat flood guard, and one-time hashed email tokens.
+Security in place: bcrypt passwords, `httpOnly` secure login cookie, mandatory email OTP verification before login (HMAC-hashed codes, 10-minute expiry, 5 tries, rate-limited resend), per-account login lockout, rate limits per user, cross-site request blocking, Content-Security-Policy and other headers, parameterised queries, user text always rendered as text, only `http(s)` links accepted, secret random video room names shown only to members, chat flood guard, and one-time hashed email tokens.
 
 Privacy: privacy notice and terms pages, consent at sign-up, data download, account deletion.
 

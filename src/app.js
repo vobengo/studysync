@@ -8,6 +8,7 @@ const helmet = require('helmet');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const { Server } = require('socket.io');
 const { str } = require('./util');
+const { createOtps } = require('./otp');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const USER_COLS =
@@ -160,7 +161,7 @@ function createApp(options) {
   }
   function requireVerified(req, res, next) {
     if (!req.user.email_verified)
-      return bad(res, 'Please verify your email first. Check your inbox for the link.', 403, { code: 'email_unverified' });
+      return bad(res, 'Please verify your email first.', 403, { code: 'email_unverified' });
     next();
   }
   function requireAdmin(req, res, next) {
@@ -191,16 +192,18 @@ function createApp(options) {
       .prepare('SELECT 1 FROM tokens WHERE user_id = ? AND kind = ? AND created_at > ?')
       .get(userId, kind, new Date(Date.now() - withinMs).toISOString());
 
-  async function sendVerificationEmail(row) {
-    const token = createToken(row.id, 'verify', DAY_MS);
+  // ---------- email OTP verification ----------
+  const otps = createOtps(db, jwtSecret);
+  async function sendOtpEmail(row) {
+    const code = otps.issue(row.id);
     try {
       await mailer.send({
         to: row.email,
-        subject: 'Verify your CampusLink email',
+        subject: 'Your CampusLink verification code',
         text:
-          `Hi ${row.name},\n\nConfirm your email to start joining study rooms:\n` +
-          `${baseUrl}/#verify=${token}\n\n` +
-          `This link works for 24 hours. If you did not create a CampusLink account, ignore this email.\n`,
+          `Hi ${row.name},\n\nYour CampusLink verification code is: ${code}\n\n` +
+          `It works for 10 minutes. Never share it with anyone. ` +
+          `If you did not create a CampusLink account, ignore this email.\n`,
       });
     } catch (err) {
       console.error('verification email failed:', err.message);
@@ -280,7 +283,7 @@ function createApp(options) {
     h, bad, str, sha,
     authLimiter, requireAuth, requireVerified, requireAdmin,
     getUserRow, userView, issueToken,
-    createToken, consumeToken, recentToken, sendVerificationEmail,
+    createToken, consumeToken, recentToken, sendOtpEmail, otps,
     isMember, getRoomRow, roomView, broadcastPresence, kickFromRoom, saveNotes,
   };
   app.use('/api', require('./routes/auth')(ctx));

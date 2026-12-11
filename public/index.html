@@ -24,11 +24,6 @@
     </nav>
   </header>
 
-  <div id="verify-banner" class="banner" hidden>
-    <span>Please verify your email to create or join rooms. We sent you a link.</span>
-    <button id="resend-verify" class="btn small" type="button">Resend email</button>
-  </div>
-
   <main>
     <!-- Sign in / register / forgot / reset -->
     <section id="view-auth" hidden>
@@ -65,6 +60,17 @@
           </label>
           <p class="error" role="alert"></p>
           <button class="btn" type="submit">Create account</button>
+        </form>
+
+        <form id="form-otp" class="stack" hidden>
+          <h3>Verify your email</h3>
+          <p class="muted">We sent a 6-digit code to <strong id="otp-email"></strong>. It works for 10 minutes. Check your spam folder too.</p>
+          <label>6-digit code <input name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+          <p class="error" role="alert"></p>
+          <p class="notice" role="status"></p>
+          <button class="btn" type="submit">Verify email</button>
+          <button id="otp-resend" class="link-btn" type="button">Send me a new code</button>
+          <button class="link-btn" data-auth-link="login" type="button">Back to log in</button>
         </form>
 
         <form id="form-forgot" class="stack" hidden>

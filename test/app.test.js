@@ -32,6 +32,11 @@ async function startEnv(opts = {}) {
     db, mails, server,
     base: `http://127.0.0.1:${server.address().port}`,
     // Pulls the one-time token out of the most recent verify/reset email.
+    // The 6-digit code from the most recent verification email sent to this address.
+    lastOtp: (email) => {
+      const m = [...mails].reverse().filter((x) => x.to === email).map((x) => /code is: (\d{6})/.exec(x.text)).find(Boolean);
+      return m && m[1];
+    },
     lastToken: (kind) => {
       const m = [...mails].reverse().map((x) => new RegExp(`#${kind}=([a-f0-9]+)`).exec(x.text)).find(Boolean);
       return m && m[1];
@@ -78,8 +83,14 @@ async function signedUpUser(extra = {}, env = main) {
     ...fields,
   });
   assert.equal(r.status, 201, JSON.stringify(r.data));
-  if (verified) env.db.prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(r.data.user.id);
-  return { c, user: r.data.user, env };
+  assert.equal(r.data.needs_verification, true);
+  assert.equal(c.cookie(), '', 'no session before the email is verified');
+  const row = env.db.prepare('SELECT id, email FROM users WHERE email = ?').get(r.data.email);
+  if (!verified) return { c, user: { id: row.id, email: row.email, email_verified: false }, env };
+  env.db.prepare("UPDATE users SET email_verified = 1, email_verified_at = ? WHERE id = ?").run(new Date().toISOString(), row.id);
+  const l = await c('POST', '/api/login', { email: row.email, password: fields.password || 'password123' });
+  assert.equal(l.status, 200, JSON.stringify(l.data));
+  return { c, user: l.data.user, env };
 }
 
 const inMinutes = (m) => new Date(Date.now() + m * 60000).toISOString();
@@ -141,39 +152,98 @@ test('phone numbers are normalised to international format', () => {
   assert.equal(normalizePhone('abc'), null);
 });
 
-test('email verification: unverified students can browse but not create or join; the emailed link unlocks everything', async () => {
-  const host = await signedUpUser();
-  const room = await newRoom(host);
-  const u = await signedUpUser({ verified: false });
-  assert.equal(u.user.email_verified, false);
+test('email OTP: register gives no session, login is blocked until the emailed code is entered', async () => {
+  const email = 'otp-flow@example.com';
+  const c = client(main.base);
+  const reg = await c('POST', '/api/register', { name: 'Otto Pin', email, password: 'password123', accept_terms: true });
+  assert.equal(reg.status, 201);
+  assert.equal(reg.data.needs_verification, true);
+  assert.equal(c.cookie(), '', 'registration must not log anyone in');
 
-  assert.equal((await u.c('GET', '/api/rooms')).status, 200);
-  const create = await u.c('POST', '/api/rooms', { title: 'Nope', starts_at: inMinutes(30) });
-  assert.equal(create.status, 403);
-  assert.equal(create.data.code, 'email_unverified');
-  assert.equal((await u.c('POST', `/api/rooms/${room.id}/join`)).status, 403);
+  const mail = main.mails.filter((m) => m.to === email).at(-1);
+  assert.match(mail.subject, /verification code/i);
+  const code = main.lastOtp(email);
+  assert.match(code, /^\d{6}$/);
 
-  const mail = main.mails.filter((m) => m.to === u.user.email).at(-1);
-  assert.match(mail.subject, /verify/i);
-  assert.match(mail.text, /^.*http:\/\/study\.test\/#verify=/m);
+  // The right password is not enough while the email is unverified.
+  const blocked = await c('POST', '/api/login', { email, password: 'password123' });
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.data.code, 'email_unverified');
+  assert.equal(c.cookie(), '', 'blocked login must not set a cookie');
+  assert.equal((await c('GET', '/api/me')).status, 401);
 
-  const token = main.lastToken('verify');
-  assert.equal((await client(main.base)('POST', '/api/verify-email', { token: 'not-a-real-token' })).status, 400);
-  assert.equal((await client(main.base)('POST', '/api/verify-email', { token })).status, 200);
-  // A link only works once.
-  assert.equal((await client(main.base)('POST', '/api/verify-email', { token })).status, 400);
+  // Wrong format and wrong code are refused; the right one unlocks login.
+  assert.equal((await c('POST', '/api/verify-otp', { email, otp: '12ab56' })).status, 400);
+  const wrong = code === '000000' ? '111111' : '000000';
+  assert.equal((await c('POST', '/api/verify-otp', { email, otp: wrong })).status, 400);
+  assert.equal((await c('POST', '/api/verify-otp', { email, otp: code })).status, 200);
 
-  assert.equal((await u.c('GET', '/api/me')).data.user.email_verified, true);
-  assert.equal((await u.c('POST', `/api/rooms/${room.id}/join`)).status, 200);
+  const row = main.db.prepare('SELECT email_verified, email_verified_at FROM users WHERE email = ?').get(email);
+  assert.equal(row.email_verified, 1);
+  assert.ok(row.email_verified_at);
+  assert.equal((await c('POST', '/api/login', { email, password: 'password123' })).status, 200);
+  assert.equal((await c('GET', '/api/me')).data.user.email_verified, true);
+
+  // A used code cannot be used again (and an unknown email gets the same plain refusal).
+  const again = await client(main.base)('POST', '/api/verify-otp', { email: 'nobody@example.com', otp: code });
+  assert.equal(again.status, 400);
 });
 
-test('resending the verification email works but is limited to one per minute', async () => {
+test('email OTP: only a keyed hash is stored, and the code expires after 10 minutes', async () => {
   const u = await signedUpUser({ verified: false });
-  assert.equal((await u.c('POST', '/api/resend-verification')).status, 429); // registration just sent one
-  main.db.prepare("UPDATE tokens SET created_at = '2020-01-01T00:00:00.000Z' WHERE user_id = ?").run(u.user.id);
+  const code = main.lastOtp(u.user.email);
+  const row = main.db.prepare('SELECT * FROM email_otps WHERE user_id = ?').get(u.user.id);
+  assert.notEqual(row.otp_hash, code);
+  assert.match(row.otp_hash, /^[a-f0-9]{64}$/);
+  assert.equal(row.attempts, 0);
+  const ttl = Date.parse(row.expires_at) - Date.parse(row.created_at);
+  assert.ok(ttl > 9 * 60000 && ttl <= 10 * 60000 + 1000, `ttl ${ttl}`);
+
+  main.db.prepare("UPDATE email_otps SET expires_at = '2020-01-01T00:00:00.000Z' WHERE user_id = ?").run(u.user.id);
+  const r = await u.c('POST', '/api/verify-otp', { email: u.user.email, otp: code });
+  assert.equal(r.status, 400);
+  assert.equal(r.data.code, 'otp_expired');
+  assert.equal(main.db.prepare('SELECT email_verified FROM users WHERE id = ?').get(u.user.id).email_verified, 0);
+});
+
+test('email OTP: five wrong tries lock the code, even if the right one is sent afterwards', async () => {
+  const u = await signedUpUser({ verified: false });
+  const code = main.lastOtp(u.user.email);
+  const wrong = code === '000000' ? '111111' : '000000';
+  for (let i = 0; i < 4; i++) assert.equal((await u.c('POST', '/api/verify-otp', { email: u.user.email, otp: wrong })).status, 400);
+  const fifth = await u.c('POST', '/api/verify-otp', { email: u.user.email, otp: wrong });
+  assert.equal(fifth.status, 429);
+  assert.equal(fifth.data.code, 'otp_locked');
+  assert.equal(main.db.prepare('SELECT attempts FROM email_otps WHERE user_id = ?').get(u.user.id).attempts, 5);
+
+  const late = await u.c('POST', '/api/verify-otp', { email: u.user.email, otp: code });
+  assert.equal(late.status, 429);
+  assert.equal(main.db.prepare('SELECT email_verified FROM users WHERE id = ?').get(u.user.id).email_verified, 0);
+});
+
+test('email OTP: resend is rate limited, invalidates the old code and sends a fresh one', async () => {
+  const u = await signedUpUser({ verified: false });
+  const oldCode = main.lastOtp(u.user.email);
+  // Registration just sent one, so an immediate resend is refused.
+  assert.equal((await u.c('POST', '/api/resend-otp', { email: u.user.email })).status, 429);
+
+  main.db.prepare("UPDATE email_otps SET created_at = '2020-01-01T00:00:00.000Z' WHERE user_id = ?").run(u.user.id);
   const before = main.mails.length;
-  assert.equal((await u.c('POST', '/api/resend-verification')).status, 200);
+  assert.equal((await u.c('POST', '/api/resend-otp', { email: u.user.email })).status, 200);
   assert.equal(main.mails.length, before + 1);
+
+  const newCode = main.lastOtp(u.user.email);
+  assert.equal(main.db.prepare('SELECT COUNT(*) AS n FROM email_otps WHERE user_id = ? AND used_at IS NULL').get(u.user.id).n, 1);
+  if (newCode !== oldCode) {
+    assert.equal((await u.c('POST', '/api/verify-otp', { email: u.user.email, otp: oldCode })).status, 400);
+  }
+  assert.equal((await u.c('POST', '/api/verify-otp', { email: u.user.email, otp: newCode })).status, 200);
+
+  // Unknown and already-verified addresses get the same quiet answer and no email.
+  const sent = main.mails.length;
+  assert.equal((await u.c('POST', '/api/resend-otp', { email: 'ghost@example.com' })).status, 200);
+  assert.equal((await u.c('POST', '/api/resend-otp', { email: u.user.email })).status, 200);
+  assert.equal(main.mails.length, sent);
 });
 
 test('password reset: emailed link sets a new password, signs out old sessions, and never reveals who has an account', async () => {
@@ -468,7 +538,9 @@ test('only verified admin emails can use the admin tools', async () => {
   assert.equal((await boss.c('GET', '/api/me')).data.user.is_admin, true);
   assert.equal((await boss.c('GET', '/api/admin/stats')).status, 200);
   assert.equal((await student.c('GET', '/api/admin/stats')).status, 403);
-  assert.equal((await fakeBoss.c('GET', '/api/admin/stats')).status, 403, 'an unverified address does not make you admin');
+  assert.equal((await fakeBoss.c('GET', '/api/admin/stats')).status, 401, 'an unverified address cannot even log in');
+  const tryLogin = await fakeBoss.c('POST', '/api/login', { email: 'second@example.com', password: 'password123' });
+  assert.equal(tryLogin.status, 403);
 });
 
 test('reports: members flag bad messages, an admin removes them and can ban the sender', async () => {
@@ -635,7 +707,7 @@ test('opening an existing database file keeps its data and does not re-run migra
   first.close();
   const again = openDb(file);
   assert.equal(again.prepare('SELECT COUNT(*) AS n FROM users').get().n, 1);
-  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 2);
+  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 3);
   again.close();
   fs.rmSync(dir, { recursive: true, force: true });
 });

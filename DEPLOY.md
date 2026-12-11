@@ -7,7 +7,7 @@ This guide takes you from the code to a live website that students can open on t
 | Thing | Why | Cost |
 |-------|-----|------|
 | A host that runs Node.js **with a persistent disk** | Runs the app and keeps the database safe | Paid, a few dollars a month (Render "starter", Railway, Fly.io, or a small VPS) |
-| An email service (SMTP) | Verification, password reset and reminder emails | Free tiers exist (Brevo, Resend, Mailgun) |
+| An email service (SMTP) | Verification codes, password reset and reminder emails | Free tiers exist (Brevo, Resend, Mailgun) |
 | A web address (domain) | Students trust a clear address. Ask your school IT office whether you can have something like `campuslink.yourschool.edu.gh` | Free from the school, or about $10 a year |
 | *(optional)* Africa's Talking account | SMS reminders | Pay per SMS |
 | *(optional)* Your own Jitsi server or an 8x8 JaaS account | Reliable video inside the page | See "Video" below |
@@ -62,7 +62,7 @@ Put these in the host's environment variables (or `.env` for Docker). `.env.exam
 | `BASE_URL` | Yes | Your public `https://` address. Email links are built from it |
 | `DB_PATH` | Yes on hosts | Put it on the persistent disk, e.g. `/data/campuslink.db` |
 | `ADMIN_EMAILS` | Yes | Team admins. They must verify their email before the Admin button appears |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Yes | Email sending. Without it students cannot verify or reset passwords |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Yes | Email sending. Without it students never receive their verification code and cannot log in |
 | `TRUST_PROXY=1` | Behind a proxy | Real visitor addresses and https detection |
 | `ALLOWED_EMAIL_DOMAINS` | No | e.g. `aamusted.edu.gh` to allow school emails only. Leave empty to let any student join |
 | `AT_USERNAME`, `AT_API_KEY` | No | SMS reminders. Use `sandbox` to test |

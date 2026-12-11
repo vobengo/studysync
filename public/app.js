@@ -32,6 +32,7 @@
       const err = new Error((data && data.error) || 'Something went wrong');
       err.status = res.status;
       err.code = data && data.code;
+      err.email = data && data.email;
       throw err;
     }
     return data;
@@ -69,7 +70,6 @@
     $('#nav').hidden = !user;
     $('#whoami-name').textContent = user ? user.name : '';
     $('#open-admin').hidden = !(user && user.is_admin);
-    $('#verify-banner').hidden = !(user && !user.email_verified);
   }
 
   async function refreshUser() {
@@ -88,23 +88,81 @@
 
   // ---------- sign in, register, forgot, reset ----------
   function authMode(mode) {
-    ['login', 'register', 'forgot', 'reset'].forEach((m) => { $('#form-' + m).hidden = m !== mode; });
+    ['login', 'register', 'otp', 'forgot', 'reset'].forEach((m) => { $('#form-' + m).hidden = m !== mode; });
     $$('[data-auth]').forEach((t) => t.classList.toggle('active', t.dataset.auth === mode));
-    $('#auth-tabs').hidden = mode === 'forgot' || mode === 'reset';
+    $('#auth-tabs').hidden = mode === 'forgot' || mode === 'reset' || mode === 'otp';
   }
   $$('[data-auth]').forEach((tab) => tab.addEventListener('click', () => authMode(tab.dataset.auth)));
   $$('[data-auth-link]').forEach((b) => b.addEventListener('click', () => authMode(b.dataset.authLink)));
+
+  // ---------- email code (OTP) step ----------
+  let resendTimer;
+  function startOtp(email, { cooldown = true } = {}) {
+    state.pendingEmail = email;
+    $('#otp-email').textContent = email;
+    const form = $('#form-otp');
+    form.reset(); formError(form); $('.notice', form).textContent = '';
+    authMode('otp');
+    show('auth');
+    if (cooldown) startResendCooldown(60);
+    form.elements.otp.focus();
+  }
+  function startResendCooldown(seconds) {
+    const btn = $('#otp-resend');
+    clearInterval(resendTimer);
+    let left = seconds;
+    const tick = () => {
+      btn.disabled = left > 0;
+      btn.textContent = left > 0 ? `Send me a new code (${left}s)` : 'Send me a new code';
+      left--;
+      if (left < -1) clearInterval(resendTimer);
+    };
+    tick();
+    resendTimer = setInterval(tick, 1000);
+  }
+  $('#form-otp').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    formError(form);
+    try {
+      await api('/verify-otp', 'POST', { email: state.pendingEmail, otp: form.elements.otp.value.trim() });
+      authMode('login');
+      $('#form-login').elements.email.value = state.pendingEmail;
+      $('#form-login .error').textContent = '';
+      $('#form-login').elements.password.focus();
+      toast('Email verified. Please log in.');
+    } catch (err) {
+      formError(form, err.message);
+    }
+  });
+  $('#otp-resend').addEventListener('click', async () => {
+    const form = $('#form-otp');
+    formError(form);
+    try {
+      await api('/resend-otp', 'POST', { email: state.pendingEmail });
+      $('.notice', form).textContent = 'A new code is on its way. Older codes no longer work.';
+      startResendCooldown(60);
+    } catch (err) {
+      formError(form, err.message);
+    }
+  });
 
   async function submitAuth(form, path, extra = {}) {
     formError(form);
     const data = { ...Object.fromEntries(new FormData(form)), ...extra };
     try {
-      const { user } = await api(path, 'POST', data);
+      const res = await api(path, 'POST', data);
       form.reset();
-      setUser(user);
-      if (!user.email_verified) toast('Account created. Check your email for the verification link.');
+      if (res.needs_verification) {
+        startOtp(res.email);
+        toast('Account created. Enter the code we emailed you.');
+        return;
+      }
+      setUser(res.user);
       await showLobby();
     } catch (e) {
+      // Correct password but unverified email: no session, so go to the code step.
+      if (e.code === 'email_unverified' && e.email) { startOtp(e.email); return; }
       formError(form, e.message);
     }
   }
@@ -149,10 +207,6 @@
     setUser(null);
     authMode('login');
     show('auth');
-  });
-
-  $('#resend-verify').addEventListener('click', async () => {
-    try { await api('/resend-verification', 'POST'); toast('Verification email sent'); } catch (e) { toast(e.message); }
   });
 
   // ---------- navigation ----------
@@ -694,17 +748,13 @@
   }
 
   // ---------- start-up ----------
-  // Links from emails look like /#verify=TOKEN or /#reset=TOKEN. The token stays in the
-  // URL fragment, so it is never sent to the server in a web address or logs.
+  // Password-reset links look like /#reset=TOKEN. The token stays in the URL fragment,
+  // so it is never sent to the server in a web address or logs.
   async function handleEmailLink() {
-    const m = /^#(verify|reset)=([a-f0-9]+)$/.exec(location.hash);
+    const m = /^#reset=([a-f0-9]+)$/.exec(location.hash);
     if (!m) return null;
     history.replaceState(null, '', location.pathname + location.search);
-    if (m[1] === 'verify') {
-      try { await api('/verify-email', 'POST', { token: m[2] }); toast('Email verified. You can now join rooms.'); } catch (e) { toast(e.message); }
-      return 'verify';
-    }
-    state.resetToken = m[2];
+    state.resetToken = m[1];
     return 'reset';
   }
 
