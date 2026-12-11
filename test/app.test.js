@@ -246,6 +246,16 @@ test('email OTP: resend is rate limited, invalidates the old code and sends a fr
   assert.equal(main.mails.length, sent);
 });
 
+test('a front end on another site (Vercel) is only trusted when listed in FRONTEND_ORIGINS', async () => {
+  const env = await startEnv({ frontendOrigins: ['https://campus.vercel.app'] });
+  const c = client(env.base);
+  const login = (origin) => c('POST', '/api/login', { email: 'x@example.com', password: 'password123' }, { Origin: origin });
+  assert.equal((await login('https://campus.vercel.app')).status, 401, 'listed origin reaches the login check');
+  assert.equal((await login('https://evil.example')).status, 403, 'unlisted origin is blocked');
+  const plain = client(main.base);
+  assert.equal((await plain('POST', '/api/login', { email: 'x@example.com', password: 'p' }, { Origin: 'https://campus.vercel.app' })).status, 403);
+});
+
 test('password reset: emailed link sets a new password, signs out old sessions, and never reveals who has an account', async () => {
   const u = await signedUpUser();
   const mailsBefore = main.mails.length;

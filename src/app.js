@@ -25,6 +25,7 @@ function createApp(options) {
     allowedEmailDomains = [],
     isProduction = false,
     trustProxy = false,
+    frontendOrigins = [],
     logRequests = false,
     limits = {},
   } = options;
@@ -71,6 +72,8 @@ function createApp(options) {
     if (origin) {
       let same = false;
       try { same = new URL(origin).host === req.get('host'); } catch { /* malformed */ }
+      // A front end hosted elsewhere (e.g. Vercel) that forwards /api calls to this server.
+      if (!same && frontendOrigins.includes(origin)) same = true;
       if (!same) return bad(res, 'Cross-site request blocked', 403);
     }
     next();

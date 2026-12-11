@@ -52,6 +52,7 @@ const { server, io } = createApp({
   allowedEmailDomains: list(env.ALLOWED_EMAIL_DOMAINS),
   isProduction,
   // Behind a hosting proxy the real visitor IP is in a header. Set TRUST_PROXY=1 there.
+  frontendOrigins: list(env.FRONTEND_ORIGINS).map((o) => o.replace(/\/$/, '')),
   trustProxy: env.TRUST_PROXY ? Number(env.TRUST_PROXY) || env.TRUST_PROXY : isProduction ? 1 : false,
   logRequests: true,
 });

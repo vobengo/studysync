@@ -137,3 +137,17 @@ The page files are cached after the first visit, so later opens use less data.
 - Rate limits are per signed-in account (so a whole hostel on one Wi-Fi is not blocked together), and each account is temporarily locked after 8 wrong passwords.
 - The wrong-password counter resets if the server restarts.
 - Notes are last-write-wins: two people typing at exactly the same moment can overwrite each other.
+
+
+## Option C: front end on Vercel, back end on Render
+
+Vercel cannot run the server itself (no always-on process, no disk, no WebSockets). It can host the web pages while Render keeps running the API, database and chat.
+
+How it works: `public/vercel.json` tells Vercel to forward `/api/*` and `/socket.io/*` to the Render service. The browser only ever talks to the Vercel address, so the login cookie stays first-party. Live chat and notes use long-polling through Vercel (WebSockets cannot be forwarded), which is a little slower than on Render alone.
+
+1. In Vercel, import the GitHub repo. Under **Settings, General, Root Directory** choose `public`. Framework preset: **Other**. Leave Build Command and Output Directory empty.
+2. If your Render address is not `studysync-8ssw.onrender.com`, edit the two `destination` lines in `public/vercel.json`.
+3. On Render set: `FRONTEND_ORIGINS=https://your-project.vercel.app`, `BASE_URL=https://your-project.vercel.app` (so emailed links open the Vercel site) and `TRUST_PROXY=2` (so rate limits see each visitor's address and not Vercel's).
+4. Redeploy both, then open the Vercel address.
+
+If you add a custom domain on Vercel, add it to `FRONTEND_ORIGINS` as well (comma separated).
