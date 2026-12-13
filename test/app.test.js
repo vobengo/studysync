@@ -7,7 +7,6 @@ const { io: ioClient } = require('socket.io-client');
 const { openDb } = require('../src/db');
 const { createApp } = require('../src/app');
 const { sendDueReminders } = require('../src/reminders');
-const { backupDb } = require('../src/backup');
 const { normalizePhone } = require('../src/util');
 
 // ---------- test harness ----------
@@ -16,7 +15,7 @@ const envs = [];
 // Starts a fresh app on a random port with an in-memory database.
 async function startEnv(opts = {}) {
   const { limits, ...rest } = opts;
-  const db = openDb(':memory:');
+  const db = await openDb('memory://');
   const mails = [];
   const mailer = { send: async (m) => { mails.push(m); } };
   const { server } = createApp({
@@ -85,9 +84,9 @@ async function signedUpUser(extra = {}, env = main) {
   assert.equal(r.status, 201, JSON.stringify(r.data));
   assert.equal(r.data.needs_verification, true);
   assert.equal(c.cookie(), '', 'no session before the email is verified');
-  const row = env.db.prepare('SELECT id, email FROM users WHERE email = ?').get(r.data.email);
+  const row = await env.db.get('SELECT id, email FROM users WHERE email = ?', r.data.email);
   if (!verified) return { c, user: { id: row.id, email: row.email, email_verified: false }, env };
-  env.db.prepare("UPDATE users SET email_verified = 1, email_verified_at = ? WHERE id = ?").run(new Date().toISOString(), row.id);
+  await env.db.run("UPDATE users SET email_verified = 1, email_verified_at = ? WHERE id = ?", new Date().toISOString(), row.id);
   const l = await c('POST', '/api/login', { email: row.email, password: fields.password || 'password123' });
   assert.equal(l.status, 200, JSON.stringify(l.data));
   return { c, user: l.data.user, env };
@@ -178,7 +177,7 @@ test('email OTP: register gives no session, login is blocked until the emailed c
   assert.equal((await c('POST', '/api/verify-otp', { email, otp: wrong })).status, 400);
   assert.equal((await c('POST', '/api/verify-otp', { email, otp: code })).status, 200);
 
-  const row = main.db.prepare('SELECT email_verified, email_verified_at FROM users WHERE email = ?').get(email);
+  const row = await main.db.get('SELECT email_verified, email_verified_at FROM users WHERE email = ?', email);
   assert.equal(row.email_verified, 1);
   assert.ok(row.email_verified_at);
   assert.equal((await c('POST', '/api/login', { email, password: 'password123' })).status, 200);
@@ -192,18 +191,18 @@ test('email OTP: register gives no session, login is blocked until the emailed c
 test('email OTP: only a keyed hash is stored, and the code expires after 10 minutes', async () => {
   const u = await signedUpUser({ verified: false });
   const code = main.lastOtp(u.user.email);
-  const row = main.db.prepare('SELECT * FROM email_otps WHERE user_id = ?').get(u.user.id);
+  const row = await main.db.get('SELECT * FROM email_otps WHERE user_id = ?', u.user.id);
   assert.notEqual(row.otp_hash, code);
   assert.match(row.otp_hash, /^[a-f0-9]{64}$/);
   assert.equal(row.attempts, 0);
   const ttl = Date.parse(row.expires_at) - Date.parse(row.created_at);
   assert.ok(ttl > 9 * 60000 && ttl <= 10 * 60000 + 1000, `ttl ${ttl}`);
 
-  main.db.prepare("UPDATE email_otps SET expires_at = '2020-01-01T00:00:00.000Z' WHERE user_id = ?").run(u.user.id);
+  await main.db.run("UPDATE email_otps SET expires_at = '2020-01-01T00:00:00.000Z' WHERE user_id = ?", u.user.id);
   const r = await u.c('POST', '/api/verify-otp', { email: u.user.email, otp: code });
   assert.equal(r.status, 400);
   assert.equal(r.data.code, 'otp_expired');
-  assert.equal(main.db.prepare('SELECT email_verified FROM users WHERE id = ?').get(u.user.id).email_verified, 0);
+  assert.equal((await main.db.get('SELECT email_verified FROM users WHERE id = ?', u.user.id)).email_verified, 0);
 });
 
 test('email OTP: five wrong tries lock the code, even if the right one is sent afterwards', async () => {
@@ -214,11 +213,11 @@ test('email OTP: five wrong tries lock the code, even if the right one is sent a
   const fifth = await u.c('POST', '/api/verify-otp', { email: u.user.email, otp: wrong });
   assert.equal(fifth.status, 429);
   assert.equal(fifth.data.code, 'otp_locked');
-  assert.equal(main.db.prepare('SELECT attempts FROM email_otps WHERE user_id = ?').get(u.user.id).attempts, 5);
+  assert.equal((await main.db.get('SELECT attempts FROM email_otps WHERE user_id = ?', u.user.id)).attempts, 5);
 
   const late = await u.c('POST', '/api/verify-otp', { email: u.user.email, otp: code });
   assert.equal(late.status, 429);
-  assert.equal(main.db.prepare('SELECT email_verified FROM users WHERE id = ?').get(u.user.id).email_verified, 0);
+  assert.equal((await main.db.get('SELECT email_verified FROM users WHERE id = ?', u.user.id)).email_verified, 0);
 });
 
 test('email OTP: resend is rate limited, invalidates the old code and sends a fresh one', async () => {
@@ -227,13 +226,13 @@ test('email OTP: resend is rate limited, invalidates the old code and sends a fr
   // Registration just sent one, so an immediate resend is refused.
   assert.equal((await u.c('POST', '/api/resend-otp', { email: u.user.email })).status, 429);
 
-  main.db.prepare("UPDATE email_otps SET created_at = '2020-01-01T00:00:00.000Z' WHERE user_id = ?").run(u.user.id);
+  await main.db.run("UPDATE email_otps SET created_at = '2020-01-01T00:00:00.000Z' WHERE user_id = ?", u.user.id);
   const before = main.mails.length;
   assert.equal((await u.c('POST', '/api/resend-otp', { email: u.user.email })).status, 200);
   assert.equal(main.mails.length, before + 1);
 
   const newCode = main.lastOtp(u.user.email);
-  assert.equal(main.db.prepare('SELECT COUNT(*) AS n FROM email_otps WHERE user_id = ? AND used_at IS NULL').get(u.user.id).n, 1);
+  assert.equal((await main.db.get('SELECT COUNT(*) AS n FROM email_otps WHERE user_id = ? AND used_at IS NULL', u.user.id)).n, 1);
   if (newCode !== oldCode) {
     assert.equal((await u.c('POST', '/api/verify-otp', { email: u.user.email, otp: oldCode })).status, 400);
   }
@@ -371,10 +370,10 @@ test('shared notes save and load', async () => {
 test('rooms list hides finished sessions and supports search', async () => {
   const u = await signedUpUser();
   await newRoom(u, { title: 'Networking Essentials Q&A', course_code: 'NET', starts_at: inMinutes(45) });
-  main.db.prepare(
+  await main.db.run(
     `INSERT INTO rooms (owner_id, title, starts_at, ends_at, duration_min, capacity, jitsi_slug)
-     VALUES (?, 'Old session', '2020-01-01T10:00:00.000Z', '2020-01-01T11:00:00.000Z', 60, 5, 'abc')`
-  ).run(u.user.id);
+     VALUES (?, 'Old session', '2020-01-01T10:00:00.000Z', '2020-01-01T11:00:00.000Z', 60, 5, 'abc')`,
+    u.user.id);
 
   const all = await u.c('GET', '/api/rooms');
   assert.ok(!all.data.rooms.some((r) => r.title === 'Old session'));
@@ -438,7 +437,7 @@ test('reminders go to every member by their chosen channel, once, and retry fail
   const failing = { send: async () => { calls++; throw new Error('provider down'); } };
   for (let i = 0; i < 5; i++) await sendDueReminders({ db: main.db, notifier: failing, mailer: failing });
   assert.equal(calls, 6); // 3 attempts x 2 channels
-  const row = main.db.prepare('SELECT status, attempts FROM reminders WHERE room_id = ?').get(r2.id);
+  const row = await main.db.get('SELECT status, attempts FROM reminders WHERE room_id = ?', r2.id);
   assert.deepEqual({ ...row }, { status: 'failed', attempts: 3 });
 });
 
@@ -454,7 +453,7 @@ test('reminders ignore sessions that are not about to start and members who are 
 
   const banned = await signedUpUser({ phone: '0201119999' });
   await newRoom(banned, { title: 'Banned soon', starts_at: inMinutes(5) });
-  main.db.prepare('UPDATE users SET banned = 1 WHERE id = ?').run(banned.user.id);
+  await main.db.run('UPDATE users SET banned = 1 WHERE id = ?', banned.user.id);
   await sendDueReminders({ db: main.db, notifier });
   assert.ok(!sent.some((m) => m.to === '+233201119999'));
 });
@@ -563,11 +562,11 @@ test('reports: members flag bad messages, an admin removes them and can ban the 
   await troll.c('POST', `/api/rooms/${room.id}/join`);
   await reporter.c('POST', `/api/rooms/${room.id}/join`);
 
-  const say = (u, body) =>
-    Number(env.db.prepare('INSERT INTO messages (room_id, user_id, body) VALUES (?, ?, ?)').run(room.id, u.user.id, body).lastInsertRowid);
-  const rude1 = say(troll, 'rude message one');
-  const rude2 = say(troll, 'rude message two');
-  const mine = say(reporter, 'my own message');
+  const say = async (u, body) =>
+    Number((await env.db.run('INSERT INTO messages (room_id, user_id, body) VALUES (?, ?, ?)', room.id, u.user.id, body)).lastInsertRowid);
+  const rude1 = await say(troll, 'rude message one');
+  const rude2 = await say(troll, 'rude message two');
+  const mine = await say(reporter, 'my own message');
 
   const report = (id, reason = 'abusive') => reporter.c('POST', `/api/rooms/${room.id}/messages/${id}/report`, { reason });
   assert.equal((await report(mine)).status, 400, 'cannot report yourself');
@@ -627,7 +626,7 @@ test('rooms can be reported and an admin can delete them', async () => {
 test('students can download their data and delete their account', async () => {
   const u = await signedUpUser({ phone: '0241234567' });
   const room = await newRoom(u, { title: 'To be deleted' });
-  main.db.prepare('INSERT INTO messages (room_id, user_id, body) VALUES (?, ?, ?)').run(room.id, u.user.id, 'hello');
+  await main.db.run('INSERT INTO messages (room_id, user_id, body) VALUES (?, ?, ?)', room.id, u.user.id, 'hello');
 
   const exp = await fetch(main.base + '/api/me/export', { headers: { cookie: u.c.cookie() } });
   assert.equal(exp.status, 200);
@@ -641,9 +640,9 @@ test('students can download their data and delete their account', async () => {
   assert.equal((await u.c('DELETE', '/api/me', { password: 'wrong' })).status, 403);
   assert.equal((await u.c('DELETE', '/api/me', { password: 'password123' })).status, 200);
 
-  assert.equal(main.db.prepare('SELECT COUNT(*) AS n FROM users WHERE id = ?').get(u.user.id).n, 0);
-  assert.equal(main.db.prepare('SELECT COUNT(*) AS n FROM rooms WHERE id = ?').get(room.id).n, 0);
-  assert.equal(main.db.prepare('SELECT COUNT(*) AS n FROM messages WHERE user_id = ?').get(u.user.id).n, 0);
+  assert.equal((await main.db.get('SELECT COUNT(*) AS n FROM users WHERE id = ?', u.user.id)).n, 0);
+  assert.equal((await main.db.get('SELECT COUNT(*) AS n FROM rooms WHERE id = ?', room.id)).n, 0);
+  assert.equal((await main.db.get('SELECT COUNT(*) AS n FROM messages WHERE user_id = ?', u.user.id)).n, 0);
   assert.equal((await client(main.base)('POST', '/api/login', { email: u.user.email, password: 'password123' })).status, 401);
 });
 
@@ -693,31 +692,23 @@ test('health check reports ok', async () => {
   assert.equal(r.data.ok, true);
 });
 
-// ---------- backups and migrations ----------
-test('backups contain the data and old ones are pruned', async () => {
-  await signedUpUser();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-backup-'));
-  let last;
-  for (let i = 0; i < 4; i++) {
-    last = backupDb(main.db, dir, 2);
-    await new Promise((r) => setTimeout(r, 5));
-  }
-  assert.equal(fs.readdirSync(dir).length, 2);
-  const copy = openDb(last);
-  assert.ok(copy.prepare('SELECT COUNT(*) AS n FROM users').get().n > 0);
-  copy.close();
+// ---------- migrations ----------
+test('opening the database again keeps its data and does not re-run migrations', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-db-'));
+  const target = 'pglite:' + path.join(dir, 'x');
+  const first = await openDb(target);
+  await first.run("INSERT INTO users (name, email, password_hash) VALUES ('A', 'a@example.com', 'x')");
+  await first.close();
+  const again = await openDb(target);
+  assert.equal(((await again.get('SELECT COUNT(*) AS n FROM users'))).n, 1);
+  assert.equal(((await again.get('SELECT COUNT(*) AS n FROM schema_migrations'))).n, 2);
+  await again.close();
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('opening an existing database file keeps its data and does not re-run migrations', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-db-'));
-  const file = path.join(dir, 'x.db');
-  const first = openDb(file);
-  first.prepare("INSERT INTO users (name, email, password_hash) VALUES ('A', 'a@example.com', 'x')").run();
-  first.close();
-  const again = openDb(file);
-  assert.equal(again.prepare('SELECT COUNT(*) AS n FROM users').get().n, 1);
-  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 3);
-  again.close();
-  fs.rmSync(dir, { recursive: true, force: true });
+test('every table has row level security on, so the public Supabase API cannot read it', async () => {
+  const rows = await main.db.all(
+    "SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace " +
+    "WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity");
+  assert.deepEqual(rows, []);
 });

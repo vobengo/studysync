@@ -17,33 +17,30 @@ function createOtps(db, secret) {
   const now = () => new Date().toISOString();
 
   // Invalidates every earlier unused code for this user and stores a fresh one.
-  const issue = db.transaction((userId) => {
+  const issue = (userId) => db.transaction(async (tx) => {
     const otp = generateOtp();
-    db.prepare('UPDATE email_otps SET used_at = ? WHERE user_id = ? AND used_at IS NULL').run(now(), userId);
-    db.prepare('INSERT INTO email_otps (user_id, otp_hash, expires_at) VALUES (?, ?, ?)').run(
-      userId, hashOtp(secret, userId, otp), new Date(Date.now() + OTP_TTL_MS).toISOString()
-    );
+    await tx.run('UPDATE email_otps SET used_at = ? WHERE user_id = ? AND used_at IS NULL', now(), userId);
+    await tx.run('INSERT INTO email_otps (user_id, otp_hash, expires_at) VALUES (?, ?, ?)',
+      userId, hashOtp(secret, userId, otp), new Date(Date.now() + OTP_TTL_MS).toISOString());
     return otp;
   });
 
   // Why a resend would be refused right now, or null if it is fine.
-  function resendBlock(userId) {
-    const last = db.prepare('SELECT created_at FROM email_otps WHERE user_id = ? ORDER BY id DESC LIMIT 1').get(userId);
+  async function resendBlock(userId) {
+    const last = await db.get('SELECT created_at FROM email_otps WHERE user_id = ? ORDER BY id DESC LIMIT 1', userId);
     if (last && Date.now() - Date.parse(last.created_at) < RESEND_COOLDOWN_MS)
       return 'We just sent a code. Please wait a minute before asking for another.';
-    const { n } = db
-      .prepare('SELECT COUNT(*) AS n FROM email_otps WHERE user_id = ? AND created_at > ?')
-      .get(userId, new Date(Date.now() - 3600 * 1000).toISOString());
+    const { n } = await db.get('SELECT COUNT(*) AS n FROM email_otps WHERE user_id = ? AND created_at > ?',
+      userId, new Date(Date.now() - 3600 * 1000).toISOString());
     if (n >= MAX_SENDS_PER_HOUR) return 'Too many codes requested. Please try again in an hour.';
     return null;
   }
 
   // Checks a submitted code. Returns { ok: true } or { ok: false, reason, attemptsLeft? }.
   // The whole check runs in one transaction so attempts and the success update can't race.
-  const verify = db.transaction((userId, submitted) => {
-    const row = db
-      .prepare('SELECT id, otp_hash, expires_at, attempts FROM email_otps WHERE user_id = ? AND used_at IS NULL ORDER BY id DESC LIMIT 1')
-      .get(userId);
+  const verify = (userId, submitted) => db.transaction(async (tx) => {
+    // FOR UPDATE: two simultaneous guesses must queue up, or they could dodge the attempt counter.
+    const row = await tx.get('SELECT id, otp_hash, expires_at, attempts FROM email_otps WHERE user_id = ? AND used_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE', userId);
     if (!row) return { ok: false, reason: 'expired' };
     if (Date.parse(row.expires_at) <= Date.now()) return { ok: false, reason: 'expired' };
     if (row.attempts >= MAX_ATTEMPTS) return { ok: false, reason: 'locked' };
@@ -51,14 +48,14 @@ function createOtps(db, secret) {
     const expected = Buffer.from(row.otp_hash, 'hex');
     const actual = Buffer.from(hashOtp(secret, userId, submitted), 'hex');
     if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
-      db.prepare('UPDATE email_otps SET attempts = attempts + 1 WHERE id = ?').run(row.id);
+      await tx.run('UPDATE email_otps SET attempts = attempts + 1 WHERE id = ?', row.id);
       const left = MAX_ATTEMPTS - (row.attempts + 1);
       return left <= 0 ? { ok: false, reason: 'locked' } : { ok: false, reason: 'wrong', attemptsLeft: left };
     }
 
     const t = now();
-    db.prepare('UPDATE email_otps SET used_at = ? WHERE id = ?').run(t, row.id);
-    db.prepare('UPDATE users SET email_verified = 1, email_verified_at = ? WHERE id = ?').run(t, userId);
+    await tx.run('UPDATE email_otps SET used_at = ? WHERE id = ?', t, row.id);
+    await tx.run('UPDATE users SET email_verified = 1, email_verified_at = ? WHERE id = ?', t, userId);
     return { ok: true };
   });
 

@@ -6,8 +6,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test \"test/**/*.test.js\"",
-    "backup": "node scripts/backup.js"
+    "test": "node --test \"test/**/*.test.js\""
   },
   "license": "MIT",
   "dependencies": {
@@ -19,9 +18,11 @@
     "jsonwebtoken": "^9.0.3",
     "nodemailer": "^10.6.4",
     "pdfkit": "^0.21.0",
+    "pg": "^8.23.1",
     "socket.io": "^4.8.4"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "socket.io-client": "^4.8.4"
   },
   "engines": {

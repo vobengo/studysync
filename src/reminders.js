@@ -14,8 +14,7 @@ async function sendDueReminders({
   const from = now.toISOString();
   const to = new Date(now.getTime() + leadMinutes * 60000).toISOString();
 
-  const due = db
-    .prepare(
+  const due = await db.all(
       `SELECT r.id AS room_id, r.title, r.starts_at,
               u.id AS user_id, u.name, u.email, u.email_verified, u.phone,
               u.notify_email, u.notify_sms, rem.attempts AS attempts
@@ -25,17 +24,16 @@ async function sendDueReminders({
          LEFT JOIN reminders rem ON rem.room_id = r.id AND rem.user_id = u.id
         WHERE r.starts_at > ? AND r.starts_at <= ?
           AND u.banned = 0
-          AND (rem.id IS NULL OR (rem.status = 'failed' AND rem.attempts < 3))`
-    )
-    .all(from, to);
+          AND (rem.id IS NULL OR (rem.status = 'failed' AND rem.attempts < 3))`,
+    from, to);
 
-  const record = db.prepare(
+  const recordSql =
     `INSERT INTO reminders (room_id, user_id, status, attempts, last_error, sent_at)
      VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT (room_id, user_id) DO UPDATE SET
        status = excluded.status, attempts = excluded.attempts,
-       last_error = excluded.last_error, sent_at = excluded.sent_at`
-  );
+       last_error = excluded.last_error, sent_at = excluded.sent_at`;
+  const record = { run: (...args) => db.run(recordSql, ...args) };
 
   const result = { sent: 0, failed: 0, skipped: 0 };
 
@@ -47,7 +45,7 @@ async function sendDueReminders({
     if (mailer && d.email_verified && d.notify_email) channels.push('email');
 
     if (!channels.length) {
-      record.run(d.room_id, d.user_id, 'skipped', attempts, 'no reminder channel', null);
+      await record.run(d.room_id, d.user_id, 'skipped', attempts, 'no reminder channel', null);
       result.skipped++;
       continue;
     }
@@ -80,10 +78,10 @@ async function sendDueReminders({
     }
 
     if (delivered > 0) {
-      record.run(d.room_id, d.user_id, 'sent', attempts, null, new Date().toISOString());
+      await record.run(d.room_id, d.user_id, 'sent', attempts, null, new Date().toISOString());
       result.sent++;
     } else {
-      record.run(d.room_id, d.user_id, 'failed', attempts, String(lastError.message).slice(0, 200), null);
+      await record.run(d.room_id, d.user_id, 'failed', attempts, String(lastError.message).slice(0, 200), null);
       result.failed++;
     }
   }

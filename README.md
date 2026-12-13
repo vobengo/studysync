@@ -29,7 +29,7 @@ With no keys set, SMS and email are printed to the console, so the app runs anyw
 
 ## Run it
 
-Requires Node.js 22.13 or newer (it uses Node's built-in SQLite, so there is nothing to compile).
+Requires Node.js 22.13 or newer and a PostgreSQL database (Supabase works well; for local trials an in-process copy is used when `DATABASE_URL` is not set).
 
 ```bash
 npm install
@@ -49,7 +49,7 @@ To try the admin tools, set `ADMIN_EMAILS=you@example.com` in `.env`, register w
 npm test
 ```
 
-33 automated tests (Node's built-in runner) cover: registration rules and consent, email OTP verification (expiry, attempt limit, resend), password reset, school-email restriction, login lockout and rate limits, cross-site request blocking, security headers, rooms (seat limits, locking, removing people, search), access control, reminders (channels, no duplicates, retries), real-time chat/notes/presence between connected users, reports and admin actions, bans, data export and account deletion, backups and database upgrades.
+36 automated tests (Node's built-in runner) cover: registration rules and consent, email OTP verification (expiry, attempt limit, resend), password reset, school-email restriction, login lockout and rate limits, cross-site request blocking, security headers, rooms (seat limits, locking, removing people, search), access control, reminders (channels, no duplicates, retries), real-time chat/notes/presence between connected users, reports and admin actions, bans, data export and account deletion, database upgrades and row level security.
 
 ## How it is built
 
@@ -59,7 +59,7 @@ Phone or desktop browser (HTML, CSS, vanilla JS, installable web app)
    v                         v
 Express app  ------------ chat, notes, presence
    |
-   +-- SQLite (built into Node), versioned migrations, daily backups
+   +-- PostgreSQL (Supabase), versioned migrations, row level security, provider backups
    +-- Reminder scheduler (every 60 s) --> Africa's Talking SMS + SMTP email
    +-- Jitsi Meet (video, in the browser)
 ```
@@ -73,7 +73,7 @@ Privacy: privacy notice and terms pages, consent at sign-up, data download, acco
 ## Known limitations (good material for your risk register)
 
 - **Video embedding:** the public `meet.jit.si` limits embedded sessions on desktop. Use your own Jitsi or JaaS for unlimited embedded video (see DEPLOY.md).
-- **One server, one SQLite file.** Fine for a campus pilot, not load-tested. Move to PostgreSQL for much larger use.
+- **One app server.** Data is in PostgreSQL, so restarts never lose it. Not load-tested beyond a campus pilot.
 - **Notes** are last-write-wins. A CRDT library such as Yjs would fix simultaneous typing.
 - **Login lockout counters** live in memory and reset when the server restarts.
 - **The privacy notice has a contact placeholder** that the team must fill in, and the school's rules on student data must be checked before launch.
@@ -91,10 +91,9 @@ Privacy: privacy notice and terms pages, consent at sign-up, data download, acco
 ## Project layout
 
 ```
-src/            server code (app, routes, database, reminders, email, SMS, backups)
+src/            server code (app, routes, database, reminders, email, SMS)
 public/         the web app, privacy and terms pages, icons, manifest, service worker
 test/           automated tests
-scripts/        backup script
 DEPLOY.md       going live checklist
 Dockerfile, docker-compose.yml, render.yaml   deployment files
 ```

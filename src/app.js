@@ -91,9 +91,9 @@ function createApp(options) {
     });
   }
 
-  app.get('/api/health', (req, res) => {
+  app.get('/api/health', async (req, res) => {
     try {
-      db.prepare('SELECT 1').get();
+      await db.get('SELECT 1');
       res.json({ ok: true, uptime_s: Math.round(process.uptime()) });
     } catch {
       res.status(503).json({ ok: false });
@@ -121,7 +121,7 @@ function createApp(options) {
   app.use('/api', apiLimiter);
 
   // ---------- users and sessions ----------
-  const getUserRow = db.prepare(`SELECT ${USER_COLS} FROM users WHERE id = ?`);
+  const getUserRow = (id) => db.get(`SELECT ${USER_COLS} FROM users WHERE id = ?`, id);
 
   function userView(row) {
     const verified = !!row.email_verified;
@@ -139,16 +139,13 @@ function createApp(options) {
     };
   }
 
-  function userFromToken(token) {
+  async function userFromToken(token) {
     if (!token) return null;
-    try {
-      const p = jwt.verify(token, jwtSecret);
-      const row = getUserRow.get(p.uid);
-      if (!row || row.banned || row.token_version !== p.tv) return null;
-      return userView(row);
-    } catch {
-      return null;
-    }
+    let p;
+    try { p = jwt.verify(token, jwtSecret); } catch { return null; }
+    const row = await getUserRow(p.uid); // a database error here must not look like "logged out"
+    if (!row || row.banned || row.token_version !== p.tv) return null;
+    return userView(row);
   }
 
   function issueToken(res, row) {
@@ -156,8 +153,9 @@ function createApp(options) {
     res.cookie('token', token, { httpOnly: true, sameSite: 'lax', secure: isProduction, maxAge: 7 * DAY_MS });
   }
 
-  function requireAuth(req, res, next) {
-    const user = userFromToken(req.cookies.token);
+  async function requireAuth(req, res, next) {
+    let user;
+    try { user = await userFromToken(req.cookies.token); } catch (err) { return next(err); }
     if (!user) return bad(res, 'Please log in', 401);
     req.user = user;
     next();
@@ -173,32 +171,29 @@ function createApp(options) {
   }
 
   // ---------- one-time email tokens ----------
-  function createToken(userId, kind, ttlMs) {
-    db.prepare('DELETE FROM tokens WHERE user_id = ? AND kind = ? AND used_at IS NULL').run(userId, kind);
+  async function createToken(userId, kind, ttlMs) {
+    await db.run('DELETE FROM tokens WHERE user_id = ? AND kind = ? AND used_at IS NULL', userId, kind);
     const raw = crypto.randomBytes(32).toString('hex');
-    db.prepare('INSERT INTO tokens (user_id, kind, token_hash, expires_at) VALUES (?, ?, ?, ?)').run(
-      userId, kind, sha(raw), new Date(Date.now() + ttlMs).toISOString()
-    );
+    await db.run('INSERT INTO tokens (user_id, kind, token_hash, expires_at) VALUES (?, ?, ?, ?)',
+      userId, kind, sha(raw), new Date(Date.now() + ttlMs).toISOString());
     return raw;
   }
-  function consumeToken(raw, kind) {
+  async function consumeToken(raw, kind) {
     if (typeof raw !== 'string' || raw.length > 200) return null;
-    const row = db
-      .prepare('SELECT id, user_id FROM tokens WHERE token_hash = ? AND kind = ? AND used_at IS NULL AND expires_at > ?')
-      .get(sha(raw), kind, new Date().toISOString());
-    if (!row) return null;
-    db.prepare('UPDATE tokens SET used_at = ? WHERE id = ?').run(new Date().toISOString(), row.id);
-    return row.user_id;
+    // One atomic statement: two people can't both use the same link.
+    const row = await db.get(
+      'UPDATE tokens SET used_at = ? WHERE token_hash = ? AND kind = ? AND used_at IS NULL AND expires_at > ? RETURNING user_id',
+      new Date().toISOString(), sha(raw), kind, new Date().toISOString());
+    return row ? row.user_id : null;
   }
-  const recentToken = (userId, kind, withinMs) =>
-    !!db
-      .prepare('SELECT 1 FROM tokens WHERE user_id = ? AND kind = ? AND created_at > ?')
-      .get(userId, kind, new Date(Date.now() - withinMs).toISOString());
+  const recentToken = async (userId, kind, withinMs) =>
+    !!(await db.get('SELECT 1 FROM tokens WHERE user_id = ? AND kind = ? AND created_at > ?',
+      userId, kind, new Date(Date.now() - withinMs).toISOString()));
 
   // ---------- email OTP verification ----------
   const otps = createOtps(db, jwtSecret);
   async function sendOtpEmail(row) {
-    const code = otps.issue(row.id);
+    const code = await otps.issue(row.id);
     try {
       await mailer.send({
         to: row.email,
@@ -214,18 +209,17 @@ function createApp(options) {
   }
 
   // ---------- rooms ----------
-  const isMember = (roomId, userId) =>
-    !!db.prepare('SELECT 1 FROM members WHERE room_id = ? AND user_id = ?').get(roomId, userId);
+  const isMember = async (roomId, userId) =>
+    !!(await db.get('SELECT 1 FROM members WHERE room_id = ? AND user_id = ?', roomId, userId));
 
   function getRoomRow(id) {
-    return db
-      .prepare(
-        `SELECT r.*, u.name AS owner_name,
-                (SELECT COUNT(*) FROM members m WHERE m.room_id = r.id) AS member_count
-           FROM rooms r JOIN users u ON u.id = r.owner_id
-          WHERE r.id = ?`
-      )
-      .get(id);
+    return db.get(
+      `SELECT r.*, u.name AS owner_name,
+              (SELECT COUNT(*) FROM members m WHERE m.room_id = r.id) AS member_count
+         FROM rooms r JOIN users u ON u.id = r.owner_id
+        WHERE r.id = ?`,
+      id
+    );
   }
 
   function roomView(r, user, joined) {
@@ -273,11 +267,12 @@ function createApp(options) {
   }
 
   function saveNotes(roomId, userId, body) {
-    db.prepare(
+    return db.run(
       `INSERT INTO notes (room_id, body, updated_at, updated_by) VALUES (?, ?, ?, ?)
        ON CONFLICT (room_id) DO UPDATE SET body = excluded.body,
-         updated_at = excluded.updated_at, updated_by = excluded.updated_by`
-    ).run(roomId, body, new Date().toISOString(), userId);
+         updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+      roomId, body, new Date().toISOString(), userId
+    );
   }
 
   // ---------- routes ----------
@@ -304,23 +299,37 @@ function createApp(options) {
   });
 
   // ---------- realtime (chat, notes, presence) ----------
-  io.use((socket, next) => {
-    const m = /(?:^|;\s*)token=([^;]+)/.exec(socket.handshake.headers.cookie || '');
-    const user = userFromToken(m ? decodeURIComponent(m[1]) : null);
-    if (!user) return next(new Error('unauthorized'));
-    socket.data.user = user;
-    socket.data.sent = [];
-    next();
+  io.use(async (socket, next) => {
+    try {
+      const m = /(?:^|;\s*)token=([^;]+)/.exec(socket.handshake.headers.cookie || '');
+      const user = await userFromToken(m ? decodeURIComponent(m[1]) : null);
+      if (!user) return next(new Error('unauthorized'));
+      socket.data.user = user;
+      socket.data.sent = [];
+      next();
+    } catch {
+      next(new Error('unavailable'));
+    }
   });
 
   io.on('connection', (socket) => {
     const user = socket.data.user;
     socket.join(`user:${user.id}`); // lets us disconnect a user everywhere (ban, delete account)
 
-    socket.on('room:enter', async (roomId, ack = () => {}) => {
+    // Database errors inside an event must not crash the server or leave the client waiting.
+    const on = (event, fn) =>
+      socket.on(event, async (arg, ack = () => {}) => {
+        if (typeof ack !== 'function') ack = () => {};
+        try { await fn(arg, ack); } catch (err) {
+          console.error(`socket ${event} failed:`, err.message);
+          ack({ ok: false, error: 'Something went wrong on our side' });
+        }
+      });
+
+    on('room:enter', async (roomId, ack) => {
       const id = Number(roomId);
-      if (!Number.isInteger(id) || !getRoomRow(id)) return ack({ ok: false, error: 'Room not found' });
-      if (!isMember(id, user.id)) return ack({ ok: false, error: 'Join this room first' });
+      if (!Number.isInteger(id) || !(await getRoomRow(id))) return ack({ ok: false, error: 'Room not found' });
+      if (!(await isMember(id, user.id))) return ack({ ok: false, error: 'Join this room first' });
       if (socket.data.roomId && socket.data.roomId !== id) {
         socket.leave(`room:${socket.data.roomId}`);
         broadcastPresence(socket.data.roomId);
@@ -331,9 +340,9 @@ function createApp(options) {
       ack({ ok: true });
     });
 
-    socket.on('chat:send', (text, ack = () => {}) => {
+    on('chat:send', async (text, ack) => {
       const roomId = socket.data.roomId;
-      if (!roomId || !isMember(roomId, user.id)) return ack({ ok: false, error: 'Not in a room' });
+      if (!roomId || !(await isMember(roomId, user.id))) return ack({ ok: false, error: 'Not in a room' });
       const body = str(text, 1000);
       if (!body) return ack({ ok: false, error: 'Message is empty' });
 
@@ -343,22 +352,21 @@ function createApp(options) {
       if (socket.data.sent.length >= 20) return ack({ ok: false, error: 'Slow down a little' });
       socket.data.sent.push(now);
 
-      const info = db.prepare('INSERT INTO messages (room_id, user_id, body) VALUES (?, ?, ?)').run(roomId, user.id, body);
-      const msg = db
-        .prepare(
-          `SELECT m.id, m.user_id, u.name, m.body, m.created_at
-             FROM messages m JOIN users u ON u.id = m.user_id WHERE m.id = ?`
-        )
-        .get(info.lastInsertRowid);
+      const info = await db.run('INSERT INTO messages (room_id, user_id, body) VALUES (?, ?, ?)', roomId, user.id, body);
+      const msg = await db.get(
+        `SELECT m.id, m.user_id, u.name, m.body, m.created_at
+           FROM messages m JOIN users u ON u.id = m.user_id WHERE m.id = ?`,
+        info.lastInsertRowid
+      );
       io.to(`room:${roomId}`).emit('chat:new', msg);
       ack({ ok: true });
     });
 
-    socket.on('notes:update', (body, ack = () => {}) => {
+    on('notes:update', async (body, ack) => {
       const roomId = socket.data.roomId;
-      if (!roomId || !isMember(roomId, user.id)) return ack({ ok: false, error: 'Not in a room' });
+      if (!roomId || !(await isMember(roomId, user.id))) return ack({ ok: false, error: 'Not in a room' });
       if (typeof body !== 'string' || body.length > 20000) return ack({ ok: false, error: 'Notes too long' });
-      saveNotes(roomId, user.id, body);
+      await saveNotes(roomId, user.id, body);
       socket.to(`room:${roomId}`).emit('notes:update', { body, by: user.name });
       ack({ ok: true });
     });

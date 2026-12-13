@@ -52,19 +52,25 @@ module.exports = (ctx) => {
     }
     if (b.accept_terms !== true) return bad(res, 'Please accept the privacy notice and terms to continue');
 
-    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email))
+    if (await db.get('SELECT 1 FROM users WHERE email = ?', email))
       return bad(res, 'That email is already registered', 409);
 
     const hash = await bcrypt.hash(b.password, 10);
-    const info = db
-      .prepare(
+    let info;
+    try {
+      info = await db.run(
         `INSERT INTO users (name, email, phone, password_hash, course, level, consented_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(name, email, phone, hash, str(b.course, 80) || null, str(b.level, 20) || null, new Date().toISOString());
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        name, email, phone, hash, str(b.course, 80) || null, str(b.level, 20) || null, new Date().toISOString()
+      );
+    } catch (err) {
+      if (err.code === '23505' || /duplicate key|unique/i.test(err.message)) // two sign-ups with the same email at once
+        return bad(res, 'That email is already registered', 409);
+      throw err;
+    }
 
     // No session yet: the account stays locked until the emailed code is entered.
-    const row = getUserRow.get(info.lastInsertRowid);
+    const row = await getUserRow(info.lastInsertRowid);
     await sendOtpEmail(row);
     res.status(201).json({ needs_verification: true, email: row.email });
   }));
@@ -74,7 +80,7 @@ module.exports = (ctx) => {
     if (isLocked(email))
       return bad(res, 'Too many wrong passwords for this account. Please wait 15 minutes, or reset your password.', 429);
 
-    const full = db.prepare('SELECT id, password_hash FROM users WHERE email = ?').get(email);
+    const full = await db.get('SELECT id, password_hash FROM users WHERE email = ?', email);
     const ok = full && (await bcrypt.compare(String(req.body?.password ?? ''), full.password_hash));
     if (!ok) {
       recordFailure(email);
@@ -82,7 +88,7 @@ module.exports = (ctx) => {
     }
     failures.delete(email);
 
-    const row = getUserRow.get(full.id);
+    const row = await getUserRow(full.id);
     if (row.banned) return bad(res, 'This account has been suspended. Contact the CampusLink team.', 403);
     // Right password, but the email is not confirmed yet: no cookie, send them to the code step.
     if (!row.email_verified)
@@ -107,11 +113,11 @@ module.exports = (ctx) => {
     const code = String(req.body?.otp ?? '').trim();
     if (!/^\d{6}$/.test(code)) return bad(res, 'Enter the 6-digit code from your email');
 
-    const user = db.prepare('SELECT id, email_verified, banned FROM users WHERE email = ?').get(email);
+    const user = await db.get('SELECT id, email_verified, banned FROM users WHERE email = ?', email);
     if (!user || user.banned) return bad(res, INVALID);
     if (user.email_verified) return res.json({ ok: true });
 
-    const r = otps.verify(user.id, code);
+    const r = await otps.verify(user.id, code);
     if (r.ok) return res.json({ ok: true });
     if (r.reason === 'locked')
       return bad(res, 'Too many wrong attempts. Ask for a new code.', 429, { code: 'otp_locked' });
@@ -124,10 +130,10 @@ module.exports = (ctx) => {
 
   router.post('/resend-otp', authLimiter, h(async (req, res) => {
     const email = str(req.body?.email, 120).toLowerCase();
-    const user = db.prepare('SELECT id, name, email, email_verified, banned FROM users WHERE email = ?').get(email);
+    const user = await db.get('SELECT id, name, email, email_verified, banned FROM users WHERE email = ?', email);
     // Same answer whether or not the address has an account, or is already verified.
     if (user && !user.email_verified && !user.banned) {
-      const block = otps.resendBlock(user.id);
+      const block = await otps.resendBlock(user.id);
       if (block) return bad(res, block, 429);
       await sendOtpEmail(user);
     }
@@ -138,9 +144,9 @@ module.exports = (ctx) => {
   // Always answers the same way so nobody can use it to find out who has an account.
   router.post('/forgot-password', authLimiter, h(async (req, res) => {
     const email = str(req.body?.email, 120).toLowerCase();
-    const row = db.prepare(`SELECT id, name, email, banned FROM users WHERE email = ?`).get(email);
-    if (row && !row.banned && !recentToken(row.id, 'reset', 60000)) {
-      const token = createToken(row.id, 'reset', 60 * 60 * 1000);
+    const row = await db.get('SELECT id, name, email, banned FROM users WHERE email = ?', email);
+    if (row && !row.banned && !(await recentToken(row.id, 'reset', 60000))) {
+      const token = await createToken(row.id, 'reset', 60 * 60 * 1000);
       try {
         await mailer.send({
           to: row.email,
@@ -160,15 +166,16 @@ module.exports = (ctx) => {
     const { token, password } = req.body || {};
     if (typeof password !== 'string' || password.length < 8)
       return bad(res, 'Password must be at least 8 characters');
-    const uid = consumeToken(token, 'reset');
+    const uid = await consumeToken(token, 'reset');
     if (!uid) return bad(res, 'This reset link is invalid or has expired. Please request a new one.');
 
     const hash = await bcrypt.hash(password, 10);
     // Bumping token_version signs the account out everywhere. Clicking the link
     // also proves the person controls the email, so it counts as verification.
-    db.prepare(
-      'UPDATE users SET password_hash = ?, token_version = token_version + 1, email_verified = 1 WHERE id = ?'
-    ).run(hash, uid);
+    await db.run(
+      'UPDATE users SET password_hash = ?, token_version = token_version + 1, email_verified = 1 WHERE id = ?',
+      hash, uid
+    );
     res.json({ ok: true });
   }));
 

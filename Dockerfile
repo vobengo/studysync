@@ -1,8 +1,7 @@
 FROM node:22-slim
 
 ENV NODE_ENV=production \
-    PORT=3000 \
-    DB_PATH=/data/campuslink.db
+    PORT=3000
 
 WORKDIR /app
 
@@ -12,12 +11,10 @@ RUN npm ci --omit=dev
 
 COPY src ./src
 COPY public ./public
-COPY scripts ./scripts
 
-# The database and backups live in /data. Mount a persistent volume there.
-RUN mkdir -p /data && chown -R node:node /data /app
+# The database is PostgreSQL (set DATABASE_URL), so the container keeps no data of its own.
+RUN chown -R node:node /app
 USER node
-VOLUME ["/data"]
 
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \

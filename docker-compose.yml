@@ -1,5 +1,5 @@
 # Run CampusLink on any server with Docker:  docker compose up -d
-# Put a copy of .env.example next to this file as .env and fill it in first.
+# Put a copy of .env.example next to this file as .env and fill it in first (DATABASE_URL is required).
 services:
   campuslink:
     build: .
@@ -7,11 +7,5 @@ services:
     env_file: .env
     environment:
       NODE_ENV: production
-      DB_PATH: /data/campuslink.db
     ports:
       - "3000:3000"
-    volumes:
-      - campuslink-data:/data
-
-volumes:
-  campuslink-data:
